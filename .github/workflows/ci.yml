@@ -74,10 +74,11 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - run: npm run test:scan
       - run: npm ci
-      # Pull requests from forks don't get the secret and are scanned with the built-in list only.
+      # Only pull requests from forks, which don't get the secret, are scanned with the built-in list alone.
       - name: Scan the files, the history and the tarballs
         env:
           RELEASE_DENYLIST: ${{ secrets.RELEASE_DENYLIST }}
+          RELEASE_DENYLIST_REQUIRED: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           if [ -n "$RELEASE_DENYLIST" ]; then
             printf '%s\n' "$RELEASE_DENYLIST" > "$RUNNER_TEMP/denylist.txt"

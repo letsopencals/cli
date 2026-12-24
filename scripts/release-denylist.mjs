@@ -4,19 +4,24 @@ const PUBLIC_EMAIL_DOMAINS = 'users\\.noreply\\.github\\.com|example\\.(?:com|or
 /** Standards and algorithms written like an internal id. */
 const STANDARD_NAMES = 'SHA|UTF|AES|ISO|RFC|RSA|HMAC|HS|ES|RS|P|CVE|GHSA|MD|BCP|TLS|HTTP|ISC|BSD|MIT|L?GPL|MPL|CC|BY';
 
+/** What GitHub itself writes into the merge commit of a pull request: a branch name, and its own address. */
+const MERGE_LINE = '^Merge pull request #\\d+ from ';
+const GITHUB_COMMITTER = 'GitHub <';
+const UUID_START = '[\\da-f]{8}-(?:[\\da-f]{4}-){3}';
+
 export const DENYLIST = [
-	{ kind: 'link to a private repository', pattern: new RegExp(`letsopencals/(?!(?:${PUBLIC_REPOSITORIES})(?![\\w-]))[\\w.-]+`, 'i') },
+	{ kind: 'link to a private repository', pattern: new RegExp(`(?<!${MERGE_LINE}(?=letsopencals/[\\w./-]+$))letsopencals/(?!(?:${PUBLIC_REPOSITORIES})(?![\\w-]))[\\w.-]+`, 'i') },
 	{ kind: 'reference to an internal document', pattern: /hand(?:book)|internal[-]docs|\bfeatures\/[\w-]+\/[A-Z]/i },
 	{ kind: 'internal host', pattern: /(?:\bdev|\bstaging|\bdemo)\.opencals\.|\b[\w-]+\.internal\b|\.compute\.amazonaws\.|\.elb\.amazonaws\./i },
 	{ kind: 'private network address', pattern: /\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b/ },
 	{ kind: 'AWS ARN', pattern: /\barn:aws[\w-]*:/ },
-	{ kind: 'AWS account id', pattern: /(?<![\w.-])\d{12}(?![\w.-])/ },
-	{ kind: 'S3 bucket', pattern: /\bs3:\/\/[\w.-]|[\w-]\.s3[.-][\w.-]*amazonaws/ },
-	{ kind: 'local path', pattern: /\/(?:Users|home)\/[a-z][\w.-]*\// },
+	{ kind: 'AWS account id', pattern: new RegExp(`(?<![A-Za-z\\d]|\\d\\.|${UUID_START})\\d{12}(?![A-Za-z\\d])`, 'i') },
+	{ kind: 'S3 bucket', pattern: /\bs3:\/\/[\w.-]|[\w-]\.s3[.-][\w.-]*amazonaws|\bs3[.-](?:[\w-]+\.)*amazonaws\.com(?:\.cn)?\/\w/ },
+	{ kind: 'local path', pattern: /\/(?:Users|home)\/[A-Za-z][\w.-]*\/|\b[A-Za-z]:[\\/]+Users[\\/]+\w/ },
 	{
 		// `//user@host` is the user part of a URL, not an address.
 		kind: 'email address',
-		pattern: new RegExp(`(?<![\\w.+/-])[\\w.+-]+@(?!(?:${PUBLIC_EMAIL_DOMAINS})\\b)[a-z\\d-]+(?:\\.[a-z\\d-]+)*\\.[a-z]{2,}\\b`, 'i'),
+		pattern: new RegExp(`(?<![\\w.+/-])(?!(?<=${GITHUB_COMMITTER})noreply@github\\.com>)[\\w.+-]+@(?!(?:${PUBLIC_EMAIL_DOMAINS})\\b)[a-z\\d-]+(?:\\.[a-z\\d-]+)*\\.[a-z]{2,}\\b`, 'i'),
 	},
 	{ kind: 'decision or finding number', pattern: /\b(?:decision|finding)s?\s+#?\d+|§\s?\d/i },
 	{

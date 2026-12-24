@@ -13,21 +13,33 @@ after(() => rmSync(work, { recursive: true, force: true }));
 
 // Put together here, so this file holds none of the text the scan looks for.
 const joined = (...parts) => parts.join('');
-const PLANTED = {
-	secret: joined('ghp', '_', 'x7Kq2mVb9TzR4wYc6NsJ8dLf3GhP5aQe1UoZ'),
-	'link to a private repository': joined('https://github.com/letsopencals', '/', 'some-private-repo'),
-	'reference to an internal document': joined('see the hand', 'book'),
-	'internal host': joined('https://api.dev', '.opencals.com'),
-	'private network address': joined('10.', '1.2.3'),
-	'AWS ARN': joined('arn', ':aws:iam::x:role/deploy'),
-	'AWS account id': joined('123456', '789012'),
-	'S3 bucket': joined('s3', '://some-bucket/key'),
-	'local path': joined('/Us', 'ers/someone/project'),
-	'email address': joined('someone', '@', 'gmail.com'),
-	'decision or finding number': joined('decision', ' 12'),
-	'internal id': joined('AB', '-12'),
-	'private term': 'Acme Widgets',
-};
+const PERSONAL_ADDRESS = joined('someone', '@', 'gmail.com');
+const PRIVATE_TERM = 'Acme Widgets';
+const PLANTED = [
+	['secret', joined('ghp', '_', 'x7Kq2mVb9TzR4wYc6NsJ8dLf3GhP5aQe1UoZ')],
+	['link to a private repository', joined('https://github.com/letsopencals', '/', 'some-private-repo')],
+	['link to a private repository', joined('pull request #1 from letsopencals', '/', 'some-private-repo')],
+	['reference to an internal document', joined('see the hand', 'book')],
+	['internal host', joined('https://api.dev', '.opencals.com')],
+	['private network address', joined('10.', '1.2.3')],
+	['AWS ARN', joined('arn', ':aws:iam::x:role/deploy')],
+	['AWS account id', joined('123456', '789012')],
+	['AWS account id', joined('123456', '789012', '.dkr.ecr.eu-west-2.example')],
+	['AWS account id', joined('assets-', '123456', '789012', '-eu-west-2')],
+	['S3 bucket', joined('s3', '://some-bucket/key')],
+	['S3 bucket', joined('https://some-bucket.s3', '.eu-west-2.amazonaws.com/key')],
+	['S3 bucket', joined('https://s3', '.eu-west-2.amazonaws.com/some-bucket')],
+	['S3 bucket', joined('https://s3', '.amazonaws.com/some-bucket')],
+	['local path', joined('/Us', 'ers/someone/project')],
+	['local path', joined('/Us', 'ers/Anna/project')],
+	['local path', joined('C:', '\\Us', 'ers\\anna\\project')],
+	['local path', joined('C:', '\\\\Us', 'ers\\\\anna\\\\project')],
+	['email address', PERSONAL_ADDRESS],
+	['email address', joined('noreply', '@', 'github.com')],
+	['decision or finding number', joined('decision', ' 12')],
+	['internal id', joined('AB', '-12')],
+	['private term', PRIVATE_TERM],
+];
 
 function repository(name) {
 	const dir = join(work, name);
@@ -53,18 +65,19 @@ function tarball(name, text) {
 	return file;
 }
 
-function scan(dir, file) {
+function scan(dir, file, env = {}) {
 	const terms = join(work, 'terms.txt');
 	writeFileSync(terms, '# terms\nacme widgets\n');
 	const { status, stdout, stderr } = spawnSync(process.execPath, [SCAN, file], {
 		cwd: dir,
 		encoding: 'utf8',
-		env: { ...process.env, RELEASE_DENYLIST_FILE: terms },
+		env: { ...process.env, RELEASE_DENYLIST_FILE: terms, ...env },
 	});
 	return { status, output: stdout + stderr };
 }
 
-const CLEAN = 'export const url = "https://user@app.opencals.com"; // SHA-256, UTF-8, letsopencals/cli\n';
+const CLEAN = 'export const url = "https://user@app.opencals.com"; // SHA-256, UTF-8, letsopencals/cli\n' +
+	'// 0.123456789012, 2f1c9f0e-5f0b-4c57-9d5e-123456789012, C:\\\\Users, https://s3.amazonaws.com\n';
 
 test('passes clean files, history and tarballs', () => {
 	const { dir, commit } = repository('clean');
@@ -74,35 +87,78 @@ test('passes clean files, history and tarballs', () => {
 	assert.equal(status, 0, output);
 });
 
-for (const [kind, text] of Object.entries(PLANTED)) {
+for (const [index, [kind, text]] of PLANTED.entries()) {
 	const label = kind === 'secret' ? 'secret: github-pat' : kind;
 
-	test(`finds a planted ${kind} in a file, in a deleted version and in a tarball`, () => {
-		const { dir, commit } = repository(`planted-${kind.replaceAll(' ', '-')}`);
+	test(`finds a planted ${kind} (${index}) in a file, in a deleted version and in a tarball`, () => {
+		const { dir, commit } = repository(`planted-${index}`);
 		commit('kept.js', `\n// ${text}\n`);
 		commit('deleted.js', `\n\n// once more ${text}\n`);
 		commit('deleted.js', CLEAN);
 
-		const { status, output } = scan(dir, tarball('planted', `// ${text}\n`));
+		const { status, output } = scan(dir, tarball(`planted-${index}`, `// ${text}\n`));
 		const lines = output.split('\n').filter((line) => line.endsWith(label));
 
 		assert.equal(status, 1);
 		assert.ok(lines.some((line) => line.startsWith('files kept.js:2 ')), output);
 		assert.ok(lines.some((line) => /^history .*:3 /.test(line)), output);
-		assert.ok(lines.some((line) => line.startsWith('planted.tgz package/index.js:1 ')), output);
+		assert.ok(lines.some((line) => line.startsWith(`planted-${index}.tgz package/index.js:1 `)), output);
 		assert.ok(!output.toLowerCase().includes(text.toLowerCase()), 'the text itself is not printed');
 	});
 }
 
 test('finds a personal address in a commit and a term in its message, whatever an ignore file says', () => {
 	const { dir, git, commit } = repository('commits');
-	git('config', 'user.email', PLANTED['email address']);
-	commit('.gitleaksignore', 'anything\n', PLANTED['private term']);
+	git('config', 'user.email', PERSONAL_ADDRESS);
+	commit('.gitleaksignore', 'anything\n', PRIVATE_TERM);
 
 	const { status, output } = scan(dir, tarball('clean-2', CLEAN));
 	assert.equal(status, 1);
 	assert.match(output, /history commits:\d+ {2}email address/);
 	assert.match(output, /history commits:\d+ {2}private term/);
+});
+
+test("passes GitHub's own merge commit, and nothing that only looks like one", () => {
+	const { dir, git, commit } = repository('merge');
+	commit('index.js', CLEAN);
+	const committer = { GIT_COMMITTER_NAME: 'GitHub', GIT_COMMITTER_EMAIL: joined('noreply', '@', 'github.com') };
+	const merge = (message) =>
+		execFileSync('git', ['commit', '--quiet', '--allow-empty', '-m', message], {
+			cwd: dir,
+			stdio: 'pipe',
+			env: { ...process.env, ...committer },
+		});
+
+	merge(joined('Merge pull request #1 from letsopencals', '/', 'fix/some-branch\n\nFix something'));
+	assert.equal(scan(dir, tarball('merge', CLEAN)).status, 0, scan(dir, tarball('merge-output', CLEAN)).output);
+
+	merge(joined('Merge pull request #2 from letsopencals', '/', 'some-branch and more'));
+	assert.equal(scan(dir, tarball('merge-2', CLEAN)).status, 1);
+	git('reset', '--quiet', '--hard', 'HEAD~1');
+	assert.equal(scan(dir, tarball('merge-3', CLEAN)).status, 0);
+});
+
+test('finds the old path of a file that was renamed or deleted', () => {
+	const { dir, git, commit } = repository('paths');
+	commit('Acme Widgets.md', CLEAN);
+	git('mv', 'Acme Widgets.md', 'notes.md');
+	commit('index.js', CLEAN, 'Rename a file');
+
+	const { status, output } = scan(dir, tarball('paths', CLEAN));
+	assert.equal(status, 1);
+	assert.match(output, /^history file names:\d+ {2}private term$/m);
+	assert.ok(!output.includes(PRIVATE_TERM));
+});
+
+test('fails without the private terms where they are required', () => {
+	const { dir, commit } = repository('no-terms');
+	commit('index.js', CLEAN);
+	const without = (required) =>
+		scan(dir, tarball(`no-terms-${required}`, CLEAN), { RELEASE_DENYLIST_FILE: '', RELEASE_DENYLIST_REQUIRED: required });
+
+	assert.equal(without('false').status, 0);
+	assert.notEqual(without('true').status, 0);
+	assert.match(without('true').output, /RELEASE_DENYLIST_FILE is not set/);
 });
 
 test('fails when gitleaks is missing instead of passing', () => {
