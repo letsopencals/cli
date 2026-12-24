@@ -1,6 +1,6 @@
 import { isLoginToken } from '../credentials/credential';
 import type { ApiClient } from './api-client';
-import { isRecord, requireRecord, requireText, unexpectedAnswer } from './response-reader';
+import { isRecord, requireRecord, requireText, unexpectedAnswer, type UnknownRecord } from './response-reader';
 
 export type Organization = {
 	id: string;
@@ -23,12 +23,22 @@ export type NewLogin = {
 	user: { email: string };
 };
 
+/** The server's answer to a sign-in: the token, and the rest of it still unread. */
+export interface SignInExchange {
+	token: string;
+	answer: UnknownRecord;
+}
+
 /** Trades the code from the browser for a login. It works once, whether it succeeds or not. */
-export async function exchangeSignInCode(api: ApiClient, code: string, verifier: string): Promise<NewLogin> {
+export async function exchangeSignInCode(api: ApiClient, code: string, verifier: string): Promise<SignInExchange> {
 	const answer = requireRecord(await api.send({ method: 'POST', path: '/cli/token', body: { code, verifier } }));
 	const token = requireText(answer.token);
 	if (!isLoginToken(token)) throw unexpectedAnswer();
 
+	return { token, answer };
+}
+
+export function readNewLogin({ token, answer }: SignInExchange): NewLogin {
 	return {
 		token,
 		expiresAt: requireDate(answer.expiresAt),

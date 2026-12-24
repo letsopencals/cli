@@ -1,6 +1,8 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CLI_VERSION } from '../../src/core/version';
 import { matchingCodeOf } from '../../src/login/sign-in-request';
@@ -111,15 +113,18 @@ describe('opencals login', () => {
 		expect(run.stderr).toContain('Nobody approved the sign-in within 5 minutes. Run opencals login to try again.');
 	});
 
-	it.skipIf(isWindows)('stops on Ctrl+C and closes its port', async () => {
-		const run = session.computer.start(['login']);
-		const address = await run.signInAddress();
-		run.pressCtrlC();
+	it.skipIf(isWindows).each(['SIGINT', 'SIGHUP', 'SIGTERM'] as const)(
+		'stops on %s and closes its port',
+		async (signal) => {
+			const run = session.computer.start(['login']);
+			const address = await run.signInAddress();
+			run.interrupt(signal);
 
-		expect(await run.exitCode).toBe(1);
-		expect(run.stderr).toContain('Sign-in stopped. Nothing was changed.');
-		await expect(visit(callbackAddress(address, {}))).rejects.toThrow(/ECONNREFUSED/);
-	});
+			expect(await run.exitCode).toBe(1);
+			expect(run.stderr).toContain('Sign-in stopped. Nothing was changed.');
+			await expect(visit(callbackAddress(address, {}))).rejects.toThrow(/ECONNREFUSED/);
+		},
+	);
 
 	it('explains an approval that came too late', async () => {
 		const { computer, opencals } = session;
@@ -135,6 +140,37 @@ describe('opencals login', () => {
 		expect(run.json).toMatchObject({ error: { code: 'invalid_code' } });
 		expect(run.stderr).toContain('Run opencals login to try again');
 		expect(computer.keychainItems).toEqual({});
+	});
+
+	it('ends a login whose details it can’t read', async () => {
+		const { computer, opencals } = session;
+		opencals.hasUnreadableSignIn = true;
+		const run = await computer.signIn({}, ['--json']);
+
+		expect(await run.exitCode).toBe(1);
+		expect(run.json).toMatchObject({ error: { code: 'unexpected_answer' } });
+		expect(opencals.requestsTo('DELETE /cli/token')).toHaveLength(1);
+		expect(opencals.logins.size).toBe(0);
+	});
+
+	it('opens the browser on Linux only with the system’s own program', async () => {
+		const { computer } = session;
+		const programs = join(computer.project, 'node_modules', '.bin');
+		mkdirSync(programs, { recursive: true });
+		writeFileSync(join(programs, 'xdg-open'), '#!/bin/sh\n', { mode: 0o755 });
+		const environment = { PATH: `${programs}:${process.env.PATH}` };
+		const openers = () =>
+			computer.startedPrograms.map(({ program }) => program).filter((program) => program.includes('xdg-open'));
+
+		const without = computer.start(['login'], { platform: 'linux', browser: 'missing', environment });
+		await without.waitFor(/The browser couldn't be opened/);
+		await approveInBrowser(without, session.opencals);
+		expect(await without.exitCode).toBe(0);
+		expect(openers()).toEqual([]);
+
+		await computer.run(['logout'], { platform: 'linux' });
+		await computer.signIn({ platform: 'linux', environment });
+		expect(openers()).toEqual(['/usr/bin/xdg-open']);
 	});
 
 	it('refuses an approval made for another sign-in', async () => {

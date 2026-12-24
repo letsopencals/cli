@@ -2,10 +2,14 @@
 import { runCli } from './cli';
 import { COMMANDS } from './commands/index';
 
-// `opencals --help | head -1` closes the pipe early; that is no reason for a stack trace.
-process.stdout.on('error', (error: NodeJS.ErrnoException) => {
-	if (error.code !== 'EPIPE') throw error;
-});
+// `opencals --help | head -1` closes the pipe early, and a closed terminal takes its streams along. Neither is a reason
+// to stop halfway.
+const STREAM_IS_GONE = new Set(['EPIPE', 'EIO']);
+for (const stream of [process.stdout, process.stderr]) {
+	stream.on('error', (error: NodeJS.ErrnoException) => {
+		if (!STREAM_IS_GONE.has(error.code ?? '')) throw error;
+	});
+}
 
 process.exitCode = await runCli(
 	{

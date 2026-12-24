@@ -10,11 +10,14 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { approveInBrowser } from '../support/cli-run';
+import { approveInBrowser, type CliRun, type TestComputer } from '../support/cli-run';
 import { FakeOpencals } from '../support/fake-opencals';
 import { useTestSession } from './session';
 
 const mode = (path: string) => (statSync(path).mode & 0o777).toString(8);
+
+const savesOf = (computer: TestComputer) =>
+	computer.startedPrograms.filter(({ args }) => args[0] === '-i' || args[0] === 'store').length;
 
 describe.skipIf(process.platform === 'win32')('saved logins', () => {
 	const session = useTestSession();
@@ -36,7 +39,8 @@ describe.skipIf(process.platform === 'win32')('saved logins', () => {
 			expect(computer.keychainItems).toEqual({});
 		});
 
-		it.each(['missing', 'fails', 'forgets'] as const)(
+		// macOS always has its keychain program.
+		it.each([...(platform === 'linux' ? (['missing'] as const) : []), 'fails', 'forgets'] as const)(
 			'go to a private file when the keychain %s',
 			async (keychain) => {
 				const { computer } = session;
@@ -50,10 +54,126 @@ describe.skipIf(process.platform === 'win32')('saved logins', () => {
 				expect(readdirSync(folder())).toHaveLength(1);
 
 				expect(await (await computer.run(['whoami'], { platform, keychain })).exitCode).toBe(0);
-				expect(await (await computer.run(['logout'], { platform, keychain })).exitCode).toBe(0);
+				const signOut = await computer.run(['logout'], { platform, keychain });
+				expect(await signOut.exitCode).toBe(keychain === 'fails' ? 1 : 0);
 				expect(existsSync(file())).toBe(false);
 			},
 		);
+
+		describe('with a login in the keychain that a newer one in a file hides', () => {
+			const hideLogin = async () => {
+				const { computer, opencals } = session;
+				await computer.signIn({ platform });
+				await computer.signIn({ platform, keychain: 'fails' });
+
+				expect(opencals.logins.size).toBe(2);
+				expect(Object.keys(computer.keychainItems)).toHaveLength(1);
+				expect(existsSync(file())).toBe(true);
+			};
+
+			it('sign-out ends and deletes both', async () => {
+				const { computer, opencals } = session;
+				await hideLogin();
+				const run = await computer.run(['logout'], { platform });
+
+				expect(await run.exitCode).toBe(0);
+				expect(opencals.logins.size).toBe(0);
+				expect(computer.keychainItems).toEqual({});
+				expect(existsSync(file())).toBe(false);
+			});
+
+			it('sign-out ends what it can read, and doesn’t claim more', async () => {
+				const { computer, opencals } = session;
+				await hideLogin();
+				const run = await computer.run(['logout', '--json'], { platform, keychain: 'fails' });
+
+				expect(await run.exitCode).toBe(1);
+				expect(run.json).toMatchObject({ error: { code: 'keychain_unavailable' } });
+				expect(run.stderr).toContain('another one may be left on this computer');
+				expect(opencals.logins.size).toBe(1);
+				expect(existsSync(file())).toBe(false);
+			});
+
+			it('a new sign-in ends both', async () => {
+				const { computer, opencals } = session;
+				await hideLogin();
+				const run = computer.start(['login'], { platform });
+				await run.waitFor(/Replace this login/);
+				run.type('y');
+				await approveInBrowser(run, opencals);
+
+				expect(await run.exitCode).toBe(0);
+				expect([...opencals.logins.keys()]).toEqual(Object.values(computer.keychainItems));
+				expect(existsSync(file())).toBe(false);
+			});
+		});
+
+		describe('when saving is interrupted', () => {
+			const interruptSaving = async (run: CliRun) => {
+				const { computer, opencals } = session;
+				const savesBefore = savesOf(computer);
+				await approveInBrowser(run, opencals);
+				await expect.poll(() => savesOf(computer)).toBeGreaterThan(savesBefore);
+				run.interrupt();
+			};
+
+			it('ends the new login and saves nothing', async () => {
+				const { computer, opencals } = session;
+				const run = computer.start(['login', '--json'], { platform, keychain: 'asks when saving' });
+				await interruptSaving(run);
+
+				expect(await run.exitCode).toBe(1);
+				expect(run.json).toMatchObject({ error: { code: 'sign_in_stopped' } });
+				expect(opencals.requestsTo('POST /cli/token')).toHaveLength(1);
+				expect(opencals.logins.size).toBe(0);
+				expect(computer.keychainItems).toEqual({});
+				expect(existsSync(file())).toBe(false);
+			});
+
+			it('leaves an earlier login saved and valid', async () => {
+				const { computer, opencals } = session;
+				await computer.signIn({ platform });
+				const run = computer.start(['login'], { platform, keychain: 'asks when saving' });
+				await run.waitFor(/Replace this login/);
+				run.type('y');
+				await interruptSaving(run);
+
+				expect(await run.exitCode).toBe(1);
+				expect([...opencals.logins.keys()]).toEqual(Object.values(computer.keychainItems));
+				expect(await (await computer.run(['whoami'], { platform })).exitCode).toBe(0);
+			});
+		});
+
+		it('are put back in order when the earlier file can’t be deleted', async () => {
+			const { computer, opencals } = session;
+			await computer.signIn({ platform, keychain: 'missing' });
+			chmodSync(folder(), 0o500);
+			const run = computer.start(['login', '--json'], { platform });
+			await run.waitFor(/Replace this login/);
+			run.type('y');
+			await approveInBrowser(run, opencals);
+			await run.exitCode;
+			chmodSync(folder(), 0o700);
+
+			expect(run.json).toMatchObject({ error: { code: 'login_file_failed' } });
+			expect(run.stderr).toMatch(/The earlier login in .+ couldn't be deleted \(EACCES\)/);
+			expect(computer.keychainItems).toEqual({});
+			expect(opencals.logins.size).toBe(1);
+			expect(await (await computer.run(['whoami'], { platform })).exitCode).toBe(0);
+		});
+	});
+
+	it('are not taken for missing when the person leaves the Linux keyring locked', async () => {
+		const { computer, opencals } = session;
+		await computer.signIn({ platform: 'linux' });
+
+		for (const command of ['whoami', 'logout']) {
+			const run = await computer.run([command, '--json'], { platform: 'linux', keychain: 'stays locked' });
+
+			expect(await run.exitCode).toBe(1);
+			expect(run.json).toMatchObject({ error: { code: 'keychain_unavailable' } });
+		}
+		expect(opencals.logins.size).toBe(1);
 	});
 
 	it('are in a file on Windows, without a warning', async () => {

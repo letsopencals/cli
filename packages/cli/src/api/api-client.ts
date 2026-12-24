@@ -27,7 +27,7 @@ export class ApiClient {
 	constructor(
 		readonly origin: string,
 		private readonly output: Output,
-		private readonly credential?: Credential,
+		private readonly credential?: Pick<Credential, 'source' | 'token'>,
 	) {}
 
 	/** Returns the answer's body. A read that comes too soon after others waits and is sent once more. */

@@ -46,7 +46,13 @@ function secretTool() {
 		items[origin] = secret;
 		return save();
 	}
-	if (!(origin in items)) return end(1);
+	if (args[0] === 'search') {
+		if (!(origin in items)) return end(0);
+		const secret = TEST_KEYCHAIN === 'stays locked' ? '' : `secret = ${items[origin]}\n`;
+		process.stdout.write(`[/1]\nlabel = Opencals CLI\n${secret}created = 2030-01-01 00:00:00\n`);
+		return end(0, `attribute.server = ${origin}\n`);
+	}
+	if (!(origin in items) || TEST_KEYCHAIN === 'stays locked') return end(1);
 	if (args[0] === 'lookup') return void process.stdout.write(items[origin]);
 	if (args[0] === 'clear') {
 		delete items[origin];
@@ -55,7 +61,9 @@ function secretTool() {
 	end(2, 'usage');
 }
 
-if (TEST_KEYCHAIN === 'hangs') setInterval(() => undefined, 1000);
+const isSaving = ['-i', 'store'].includes(args[0]);
+
+if (TEST_KEYCHAIN === 'hangs' || (TEST_KEYCHAIN === 'asks when saving' && isSaving)) setInterval(() => undefined, 1000);
 else if (TEST_KEYCHAIN === 'fails') end(36, 'User interaction is not allowed.');
 else if (program === 'security') security();
 else secretTool();

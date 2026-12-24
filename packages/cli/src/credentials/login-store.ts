@@ -20,28 +20,42 @@ export class LoginStore {
 		private readonly files: LoginFiles,
 	) {}
 
+	/** The login that commands use. */
 	async read(origin: string): Promise<SavedLogin | null> {
-		const login = (await this.readFile(origin)) ?? (await this.readKeychain(origin));
-		if (login && !isLoginToken(login.token)) {
-			throw new CliError(
-				'login_damaged',
-				`The saved login for ${origin} is damaged. Run opencals login to replace it.`,
-			);
-		}
-
-		return login;
+		return (await this.readFile(origin)) ?? (await this.readKeychain(origin));
 	}
 
+	/** Also a login in the keychain that a file hides. The one that commands use comes first. */
+	async findAll(origin: string): Promise<{ logins: SavedLogin[]; problems: CliError[] }> {
+		const logins: SavedLogin[] = [];
+		const problems: CliError[] = [];
+
+		for (const place of ['file', 'keychain'] as const) {
+			try {
+				const login = await (place === 'file' ? this.readFile(origin) : this.readKeychain(origin));
+				if (login) logins.push(login);
+			} catch (error) {
+				if (!(error instanceof CliError)) throw error;
+				problems.push(error);
+			}
+		}
+
+		return { logins, problems };
+	}
+
+	/** Doesn't end what was saved before: the caller does, with what it found first. */
 	async save(origin: string, token: string): Promise<LoginPlace> {
 		if (await this.saveInKeychain(origin, token)) {
-			await this.files.remove(origin);
+			await this.files.remove(origin).catch((error: unknown) => {
+				throw fileError(error, `The earlier login in ${this.files.pathOf(origin)} couldn't be deleted`);
+			});
 
 			return 'keychain';
 		}
 
-		await this.saveInFile(origin, token);
-		// An older login may still be there. The file is read first, so failing to remove it does no harm.
-		await this.keychain?.remove(origin).catch(() => undefined);
+		await this.files.write(origin, token).catch((error: unknown) => {
+			throw fileError(error, `The login couldn't be saved in ${this.files.pathOf(origin)}`);
+		});
 
 		return 'file';
 	}
@@ -56,46 +70,41 @@ export class LoginStore {
 	}
 
 	private async readFile(origin: string): Promise<SavedLogin | null> {
-		try {
-			const token = await this.files.read(origin);
-
-			return token === null ? null : { token, place: 'file' };
-		} catch (error) {
+		const token = await this.files.read(origin).catch((error: unknown) => {
 			throw fileError(error, `The saved login in ${this.files.pathOf(origin)} couldn't be read`);
-		}
-	}
+		});
 
-	private async saveInFile(origin: string, token: string): Promise<void> {
-		try {
-			await this.files.write(origin, token);
-		} catch (error) {
-			throw fileError(error, `The login couldn't be saved in ${this.files.pathOf(origin)}`);
-		}
+		return this.savedLogin(origin, token, 'file');
 	}
 
 	private async readKeychain(origin: string): Promise<SavedLogin | null> {
-		try {
-			const token = (await this.keychain?.read(origin)) ?? null;
-
-			return token === null ? null : { token, place: 'keychain' };
-		} catch {
+		const token = await this.keychain?.read(origin).catch(() => {
 			throw new CliError(
 				'keychain_unavailable',
-				"The system keychain couldn't be read. If you are signed in, unlock it and try again. If not, run opencals login.",
+				"The system keychain couldn't be read. Unlock it and try again, or run opencals login to sign in anew.",
 			);
-		}
+		});
+
+		return this.savedLogin(origin, token ?? null, 'keychain');
+	}
+
+	private savedLogin(origin: string, token: string | null, place: LoginPlace): SavedLogin | null {
+		if (token === null) return null;
+		if (isLoginToken(token)) return { token, place };
+
+		throw new CliError(
+			'login_damaged',
+			`The login in ${this.describe(origin, place)} is damaged. Run opencals login to replace it.`,
+		);
 	}
 
 	private async saveInKeychain(origin: string, token: string): Promise<boolean> {
 		if (!this.keychain) return false;
 
-		try {
-			await this.keychain.write(origin, token);
-
-			return true;
-		} catch {
-			return false;
-		}
+		return this.keychain.write(origin, token).then(
+			() => true,
+			() => false,
+		);
 	}
 }
 

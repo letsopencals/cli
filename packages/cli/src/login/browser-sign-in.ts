@@ -1,10 +1,11 @@
 import type { ApiClient } from '../api/api-client';
 import { ApiError } from '../api/api-error';
-import { exchangeSignInCode, type NewLogin } from '../api/developer-session';
+import { exchangeSignInCode, readNewLogin, type NewLogin, type SignInExchange } from '../api/developer-session';
 import { CliError, UsageError } from '../core/cli-error';
 import type { Output } from '../core/output';
 import { CallbackListener, type SignInAnswer } from './callback-listener';
 import { openBrowser } from './open-browser';
+import { endUnusedLogins } from './end-unused-logins';
 import { createSignInRequest, signInAddress } from './sign-in-request';
 
 const APPROVAL_TIMEOUT_MINUTES = 5;
@@ -15,7 +16,7 @@ interface BrowserSignIn {
 	/** 0 takes any free port. */
 	port: number;
 	output: Output;
-	/** Aborted by Ctrl+C. */
+	/** Aborted by an interrupt. */
 	stop: AbortSignal;
 }
 
@@ -42,7 +43,13 @@ export async function signInWithBrowser({
 		}
 		output.hide(answer.code);
 
-		return await exchange(api, answer.code, request.verifier);
+		const exchange = await exchangeCode(api, answer.code, request.verifier);
+		try {
+			return readNewLogin(exchange);
+		} catch (error) {
+			await endUnusedLogins([exchange.token], api.origin, output);
+			throw error;
+		}
 	} finally {
 		await listener.close();
 	}
@@ -106,7 +113,7 @@ async function waitForAnswer(answer: Promise<SignInAnswer>, stop: AbortSignal): 
 	}
 }
 
-async function exchange(api: ApiClient, code: string, verifier: string): Promise<NewLogin> {
+async function exchangeCode(api: ApiClient, code: string, verifier: string): Promise<SignInExchange> {
 	try {
 		return await exchangeSignInCode(api, code, verifier);
 	} catch (error) {

@@ -14,11 +14,12 @@ const NODE = process.env.OPENCALS_CLI_NODE ?? process.execPath;
 const GUARD = new URL('./system-guard.mjs', import.meta.url).href;
 const WAIT_MS = 10_000;
 
-export type KeychainBehavior = 'works' | 'missing' | 'fails' | 'forgets' | 'hangs';
+export type KeychainBehavior =
+	'works' | 'missing' | 'fails' | 'forgets' | 'hangs' | 'asks when saving' | 'stays locked';
 
 export interface RunOptions {
 	keychain?: KeychainBehavior;
-	browser?: 'works' | 'fails';
+	browser?: 'works' | 'fails' | 'missing';
 	platform?: NodeJS.Platform;
 	hasTerminal?: boolean;
 	hasFastTimers?: boolean;
@@ -50,6 +51,8 @@ export class TestComputer {
 		const { keychain = 'works', browser = 'works', platform, hasTerminal = true, hasFastTimers = false } = options;
 		const child = spawn(NODE, [ENTRY, ...args], {
 			cwd: this.project,
+			// A process group of its own, as in a terminal: Ctrl+C reaches the programs the CLI started too.
+			detached: process.platform !== 'win32',
 			env: {
 				PATH: process.env.PATH,
 				SystemRoot: process.env.SystemRoot,
@@ -152,8 +155,9 @@ export class CliRun {
 		this.child.stdin?.end();
 	}
 
-	pressCtrlC(): void {
-		this.child.kill('SIGINT');
+	/** To the whole process group, as a terminal does. */
+	interrupt(signal: NodeJS.Signals = 'SIGINT'): void {
+		process.kill(-(this.child.pid ?? 0), signal);
 	}
 
 	async waitFor(pattern: RegExp): Promise<RegExpExecArray> {

@@ -1,3 +1,4 @@
+import { findSystemProgram } from '../core/system-program';
 import { runProgram, type ProgramResult } from './run-program';
 
 /** The system's own store for secrets, reached through the program the system ships for it. */
@@ -11,12 +12,12 @@ export interface Keychain {
 const SERVICE = 'opencals-cli';
 const LABEL = 'Opencals CLI';
 
-/** Windows has no program that hands a saved secret back, so logins there are kept in a file. */
+/** Null when the system has no program for it. Windows has none that hands a saved secret back. */
 export function systemKeychain(platform: NodeJS.Platform): Keychain | null {
 	if (platform === 'darwin') return new MacKeychain();
-	if (platform === 'linux') return new SecretServiceKeychain();
+	const secretTool = platform === 'linux' && findSystemProgram('secret-tool');
 
-	return null;
+	return secretTool ? new SecretServiceKeychain(secretTool) : null;
 }
 
 class MacKeychain implements Keychain {
@@ -54,50 +55,43 @@ class MacKeychain implements Keychain {
 
 /** GNOME Keyring, KWallet and others, through libsecret's `secret-tool`. */
 class SecretServiceKeychain implements Keychain {
-	/** Fixed places rather than PATH, which can point into the current project. */
-	private static readonly PROGRAMS = [
-		'/usr/bin/secret-tool',
-		'/usr/local/bin/secret-tool',
-		'/run/current-system/sw/bin/secret-tool',
-	];
+	constructor(private readonly program: string) {}
 
 	async read(origin: string): Promise<string | null> {
-		const result = await this.run(['lookup', ...SecretServiceKeychain.attributes(origin)]);
-		// "Not found" and "failed" share an exit code; only a failure is explained.
-		if (!result || (result.exitCode === 1 && !result.hasErrorText)) return null;
+		const result = await this.run('lookup', origin);
+		const isSilentFailure = result.exitCode === 1 && !result.hasErrorText;
+		if (isSilentFailure && !(await this.hasItem(origin))) return null;
 
 		return outputOf(result);
 	}
 
 	async write(origin: string, token: string): Promise<void> {
-		const result = await this.run(['store', '--label', LABEL, ...SecretServiceKeychain.attributes(origin)], token);
-		if (!result) throw new Error('secret-tool is not installed');
-
-		outputOf(result);
+		outputOf(await this.run('store', origin, token));
 		await assertSaved(this, origin, token);
 	}
 
 	async remove(origin: string): Promise<void> {
-		const result = await this.run(['clear', ...SecretServiceKeychain.attributes(origin)]);
+		await this.run('clear', origin);
 
-		if (result?.hasErrorText) outputOf(result);
+		if (await this.hasItem(origin)) throw new Error('The keychain did not delete the login');
 	}
 
-	private static attributes(origin: string): string[] {
-		return ['service', SERVICE, 'server', origin];
+	/**
+	 * `lookup` and `clear` end the same way, without a word, when there is no item and when the person leaves the
+	 * keychain locked. `search` lists a locked item too. Its output can hold the secret, so none of it leaves here.
+	 */
+	private async hasItem(origin: string): Promise<boolean> {
+		return outputOf(await this.run('search', origin)) !== '';
 	}
 
-	/** Null when secret-tool isn't installed. */
-	private async run(args: readonly string[], input?: string): Promise<ProgramResult | null> {
-		for (const program of SecretServiceKeychain.PROGRAMS) {
-			try {
-				return await runProgram(program, args, input);
-			} catch (error) {
-				if (!isMissingProgram(error)) throw error;
-			}
-		}
+	private run(
+		action: 'lookup' | 'store' | 'clear' | 'search',
+		origin: string,
+		input?: string,
+	): Promise<ProgramResult> {
+		const label = action === 'store' ? ['--label', LABEL] : [];
 
-		return null;
+		return runProgram(this.program, [action, ...label, 'service', SERVICE, 'server', origin], input);
 	}
 }
 
@@ -110,8 +104,4 @@ function outputOf({ exitCode, stdout }: ProgramResult): string {
 /** Both programs can report success without having saved anything. */
 async function assertSaved(keychain: Keychain, origin: string, token: string): Promise<void> {
 	if ((await keychain.read(origin)) !== token) throw new Error('The keychain did not keep the login');
-}
-
-function isMissingProgram(error: unknown): boolean {
-	return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }

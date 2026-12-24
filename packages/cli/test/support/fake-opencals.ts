@@ -137,6 +137,9 @@ export class FakeOpencals {
 		return { status: 404, body: { statusCode: 404, message: `Cannot ${route}` } };
 	}
 
+	/** The rest of the next sign-in's answer can't be read. */
+	hasUnreadableSignIn = false;
+
 	private exchange({ headers, body }: SeenRequest): Answer {
 		if (headers.authorization || headers['x-api-key'] || headers.cookie) {
 			return {
@@ -158,7 +161,7 @@ export class FakeOpencals {
 			status: 201,
 			body: {
 				token,
-				expiresAt: EXPIRES_AT,
+				expiresAt: this.hasUnreadableSignIn ? 'someday' : EXPIRES_AT,
 				organization: { id: login.organization.id, name: login.organization.name },
 				user: { email: login.email },
 				addedLater: 'an older CLI ignores this',

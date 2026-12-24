@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
+import { findSystemProgram } from '../core/system-program';
 import { childEnvironment } from '../credentials/child-environment';
 
 interface Opener {
@@ -30,6 +31,7 @@ function openerFor(platform: NodeJS.Platform, address: string): Opener | undefin
 	}
 
 	const hasScreen = process.env.DISPLAY || process.env.WAYLAND_DISPLAY;
+	const program = hasScreen && findSystemProgram('xdg-open');
 
-	return hasScreen ? { program: 'xdg-open', args: [address] } : undefined;
+	return program ? { program, args: [address] } : undefined;
 }

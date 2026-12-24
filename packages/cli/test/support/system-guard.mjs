@@ -1,9 +1,9 @@
 // Loaded into the CLI's process before the CLI. It stands between the tests and the real system: the keychain and the
 // browser are replaced, and starting any other program fails.
 import childProcess from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import fs, { appendFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const { TEST_FOLDER, TEST_KEYCHAIN, TEST_BROWSER, TEST_PLATFORM, TEST_TERMINAL, TEST_FAST_TIMERS } = process.env;
@@ -31,6 +31,12 @@ childProcess.spawn = (program, args, options) => {
 	}
 
 	throw new Error(`The tests don't allow the CLI to start ${program}`);
+};
+const { existsSync } = fs;
+const isInstalled = { 'secret-tool': TEST_KEYCHAIN !== 'missing', 'xdg-open': TEST_BROWSER !== 'missing' };
+fs.existsSync = (path) => {
+	const name = basename(String(path));
+	return name in isInstalled ? isInstalled[name] && dirname(String(path)) === '/usr/bin' : existsSync(path);
 };
 syncBuiltinESMExports();
 

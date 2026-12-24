@@ -1,7 +1,7 @@
 import { ApiClient } from '../api/api-client';
 import { ApiError } from '../api/api-error';
-import { endOwnToken, readIdentity, type DeveloperIdentity, type NewLogin } from '../api/developer-session';
-import { CliError, UsageError } from '../core/cli-error';
+import { readIdentity, type DeveloperIdentity } from '../api/developer-session';
+import { UsageError } from '../core/cli-error';
 import type { Command, CommandContext, OptionValues } from '../core/command';
 import type { CommandResult, Output } from '../core/output';
 import { chooseDashboard } from '../core/server';
@@ -9,6 +9,7 @@ import { hasDeployToken } from '../credentials/credential';
 import type { LoginPlace, LoginStore, SavedLogin } from '../credentials/login-store';
 import { systemLoginStore } from '../credentials/system-login-store';
 import { signInWithBrowser } from '../login/browser-sign-in';
+import { keepLogin } from '../login/keep-login';
 import { untilInterrupted } from '../login/until-interrupted';
 
 const LOWEST_PORT = 1024;
@@ -41,15 +42,15 @@ export const login: Command = {
 		const dashboard = typeof options.dashboard === 'string' ? options.dashboard : undefined;
 		const dashboardOrigin = chooseDashboard(server, dashboard, environment);
 		const logins = systemLoginStore(environment);
-		const previous = await readPreviousLogin(logins, server.origin, output);
-		const identity = previous && (await readLiveIdentity(previous, server.origin, output));
+		const earlier = await findEarlierLogins(logins, server.origin, output);
+		const identity = earlier[0] && (await readLiveIdentity(earlier[0], server.origin, output));
 		if (identity && !(await confirmReplacing(identity, context))) return keptResult(identity, server.origin);
 
 		return untilInterrupted(async (stop) => {
 			const api = new ApiClient(server.origin, output);
 			const newLogin = await signInWithBrowser({ api, dashboardOrigin, port, output, stop });
-			const place = await save(newLogin, logins, server.origin, output);
-			if (identity) await endPreviousLogin(previous, server.origin, output);
+			const { token } = newLogin;
+			const place = await keepLogin({ token, earlier, logins, origin: server.origin, output, stop });
 
 			explainPlace(place, logins, context);
 
@@ -83,18 +84,18 @@ function readPort({ port }: OptionValues): number {
 	return number;
 }
 
-async function readPreviousLogin(logins: LoginStore, origin: string, output: Output): Promise<SavedLogin | null> {
-	try {
-		return await logins.read(origin);
-	} catch (error) {
-		if (!(error instanceof CliError) || !SOLVED_BY_NEW_LOGIN.has(error.code)) throw error;
+async function findEarlierLogins(logins: LoginStore, origin: string, output: Output): Promise<SavedLogin[]> {
+	const { logins: earlier, problems } = await logins.findAll(origin);
+	const unsolved = problems.find(({ code }) => !SOLVED_BY_NEW_LOGIN.has(code));
+	if (unsolved) throw unsolved;
 
+	if (problems.length > 0) {
 		output.message(
 			"An earlier login on this computer can't be read, so it can't be ended either. If there was one, remove it under CLI access in the organization's settings.",
 		);
-
-		return null;
 	}
+
+	return earlier;
 }
 
 /** Null when the login has ended: then there is nothing to ask about or to end. */
@@ -115,33 +116,6 @@ async function confirmReplacing(
 	output.message(`You are already signed in to ${server.origin}: ${describePerson(identity)}.`);
 
 	return terminal.confirm('Replace this login with a new one?');
-}
-
-/** A login that can't be kept must not stay valid. */
-async function save(newLogin: NewLogin, logins: LoginStore, origin: string, output: Output): Promise<LoginPlace> {
-	try {
-		return await logins.save(origin, newLogin.token);
-	} catch (error) {
-		await endLogin(newLogin.token, 'file', origin, output);
-
-		throw error;
-	}
-}
-
-async function endPreviousLogin(previous: SavedLogin, origin: string, output: Output): Promise<void> {
-	await endLogin(previous.token, previous.place, origin, output);
-}
-
-async function endLogin(token: string, place: LoginPlace, origin: string, output: Output): Promise<void> {
-	try {
-		await endOwnToken(new ApiClient(origin, output, { source: 'login', token, place }));
-	} catch (error) {
-		if (error instanceof ApiError && error.status === 401) return;
-
-		output.message(
-			"A login that is no longer used couldn't be ended on the server. Remove it under CLI access in the organization's settings.",
-		);
-	}
 }
 
 function explainPlace(place: LoginPlace, logins: LoginStore, { server, environment, output }: CommandContext): void {
