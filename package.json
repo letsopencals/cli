@@ -15,6 +15,7 @@
 		"test": "vitest run",
 		"check:tarballs": "node scripts/check-tarballs.mjs",
 		"scan:release": "node scripts/scan-release.mjs",
+		"scan:before-release": "node scripts/scan-release.mjs --require-terms",
 		"test:scan": "node --test scripts/scan-release.test.mjs",
 		"changeset": "changeset",
 		"version-packages": "changeset version && npm install --package-lock-only"

@@ -1,8 +1,8 @@
 // Looks for secrets and private references in everything a release makes public: the tracked files, the whole
 // history with its authors and messages, and the unpacked tarballs. Prints place and kind, never the text found.
-//   node scripts/scan-release.mjs [tarball...]    (without tarballs, packs the packages first)
+//   node scripts/scan-release.mjs [--require-terms] [tarball...]    (without tarballs, packs the packages first)
 // RELEASE_DENYLIST_FILE: a file kept outside the repository with more terms, one per line, found in any case.
-// RELEASE_DENYLIST_REQUIRED=true: fail without that file instead of going on with the built-in list.
+// --require-terms: fail without that file instead of going on with the built-in list.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,8 @@ import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DENYLIST } from './release-denylist.mjs';
 
+const args = process.argv.slice(2);
+const termsRequired = args.includes('--require-terms');
 const root = git(['rev-parse', '--show-toplevel'], process.cwd()).trim();
 const work = mkdtempSync(join(tmpdir(), 'scan-release-'));
 
@@ -19,7 +21,7 @@ function git(args, cwd = root) {
 
 function privateTerms() {
 	const file = process.env.RELEASE_DENYLIST_FILE;
-	if (!file && process.env.RELEASE_DENYLIST_REQUIRED === 'true') throw new Error('RELEASE_DENYLIST_FILE is not set');
+	if (!file && termsRequired) throw new Error('RELEASE_DENYLIST_FILE is not set');
 	if (!file) {
 		console.log('note: RELEASE_DENYLIST_FILE is not set, so only the built-in list is used');
 		return [];
@@ -110,7 +112,7 @@ function trackedFiles() {
 }
 
 function tarballs() {
-	const given = process.argv.slice(2);
+	const given = args.filter((arg) => arg !== '--require-terms');
 	if (given.length > 0) return given;
 	const folder = join(work, 'tarballs');
 	execFileSync(process.execPath, [fileURLToPath(new URL('./pack.mjs', import.meta.url)), folder], { stdio: ['ignore', 'ignore', 'inherit'] });

@@ -65,10 +65,10 @@ function tarball(name, text) {
 	return file;
 }
 
-function scan(dir, file, env = {}) {
+function scan(dir, file, { env = {}, flags = [] } = {}) {
 	const terms = join(work, 'terms.txt');
 	writeFileSync(terms, '# terms\nacme widgets\n');
-	const { status, stdout, stderr } = spawnSync(process.execPath, [SCAN, file], {
+	const { status, stdout, stderr } = spawnSync(process.execPath, [SCAN, ...flags, file], {
 		cwd: dir,
 		encoding: 'utf8',
 		env: { ...process.env, RELEASE_DENYLIST_FILE: terms, ...env },
@@ -153,12 +153,17 @@ test('finds the old path of a file that was renamed or deleted', () => {
 test('fails without the private terms where they are required', () => {
 	const { dir, commit } = repository('no-terms');
 	commit('index.js', CLEAN);
-	const without = (required) =>
-		scan(dir, tarball(`no-terms-${required}`, CLEAN), { RELEASE_DENYLIST_FILE: '', RELEASE_DENYLIST_REQUIRED: required });
+	const file = tarball('no-terms', CLEAN);
+	const empty = join(work, 'empty.txt');
+	writeFileSync(empty, '# nothing yet\n\n');
+	const required = (path) => scan(dir, file, { env: { RELEASE_DENYLIST_FILE: path }, flags: ['--require-terms'] });
 
-	assert.equal(without('false').status, 0);
-	assert.notEqual(without('true').status, 0);
-	assert.match(without('true').output, /RELEASE_DENYLIST_FILE is not set/);
+	assert.equal(scan(dir, file, { env: { RELEASE_DENYLIST_FILE: '' } }).status, 0);
+	assert.equal(scan(dir, file, { flags: ['--require-terms'] }).status, 0);
+	assert.notEqual(required('').status, 0);
+	assert.match(required('').output, /RELEASE_DENYLIST_FILE is not set/);
+	assert.notEqual(required(empty).status, 0);
+	assert.match(required(empty).output, /RELEASE_DENYLIST_FILE holds no terms/);
 });
 
 test('fails when gitleaks is missing instead of passing', () => {
