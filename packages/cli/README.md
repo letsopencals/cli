@@ -67,11 +67,12 @@ ends it; remove it in the dashboard.
 |---|---|
 | macOS | The login keychain |
 | Linux | The desktop's keyring, when `secret-tool` (libsecret) is installed and works |
-| Windows, or when there is no working keychain | A file: `~/.config/opencals` (or `$XDG_CONFIG_HOME/opencals`), on Windows `%LOCALAPPDATA%\opencals` |
+| Windows, or when there is no working keychain | A file: `~/.config/opencals-cli` (or `$XDG_CONFIG_HOME/opencals-cli`), on Windows `%LOCALAPPDATA%\opencals-cli` |
 
-On macOS and Linux only you can read the file. On Windows it is protected by your user profile. The CLI says which place
-it used. A keychain protects a login on a lost disk or in a backup; it doesn't protect it from other programs you run
-yourself.
+On macOS and Linux only you can read the file, and on Windows your user profile protects it. The CLI refuses a folder
+that other people can write to, and doesn't change its permissions for you. It says which place it used.
+
+A keychain protects a login on a lost disk or in a backup. It doesn't protect it from other programs you run yourself.
 
 ## Another server
 

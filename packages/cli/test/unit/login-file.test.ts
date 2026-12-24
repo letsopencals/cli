@@ -26,7 +26,7 @@ describe.skipIf(process.platform === 'win32')('LoginFiles', () => {
 
 	beforeEach(() => {
 		parent = mkdtempSync(join(tmpdir(), 'login-files-'));
-		folder = join(parent, 'opencals');
+		folder = join(parent, 'opencals-cli');
 		files = new LoginFiles(folder);
 	});
 	afterEach(() => rmSync(parent, { recursive: true, force: true }));
@@ -46,12 +46,32 @@ describe.skipIf(process.platform === 'win32')('LoginFiles', () => {
 		expect(readdirSync(folder)).toHaveLength(1);
 	});
 
-	it('closes a folder that was open to others', async () => {
-		mkdirSync(folder, { mode: 0o755 });
-		await files.write(ORIGIN, TOKEN);
+	it.each([0o755, 0o711])(
+		'uses a folder others can only look into (%o), and leaves it as it is',
+		async (openMode) => {
+			mkdirSync(folder);
+			chmodSync(folder, openMode);
+			await files.write(ORIGIN, TOKEN);
 
-		expect(mode(folder)).toBe('700');
-	});
+			expect(await files.read(ORIGIN)).toBe(TOKEN);
+			expect(mode(folder)).toBe(openMode.toString(8));
+			expect(mode(files.pathOf(ORIGIN))).toBe('600');
+		},
+	);
+
+	it.each([0o770, 0o707, 0o777])(
+		'refuses a folder others can write to (%o), and leaves it as it is',
+		async (openMode) => {
+			await files.write(ORIGIN, TOKEN);
+			chmodSync(folder, openMode);
+
+			await expect(files.read(ORIGIN)).rejects.toMatchObject({ code: 'login_folder_not_private' });
+			await expect(files.write(ORIGIN, 'new')).rejects.toMatchObject({ code: 'login_folder_not_private' });
+			expect(mode(folder)).toBe(openMode.toString(8));
+			expect(readdirSync(folder)).toHaveLength(1);
+			expect(readFileSync(files.pathOf(ORIGIN), 'utf8')).toContain(TOKEN);
+		},
+	);
 
 	it('keeps servers apart', async () => {
 		await files.write(ORIGIN, TOKEN);
@@ -102,12 +122,12 @@ describe.skipIf(process.platform === 'win32')('LoginFiles', () => {
 
 describe('loginFolder', () => {
 	it('is in the person’s own folders, never below the current one', () => {
-		expect(loginFolder('linux', {})).toBe(join(homedir(), '.config', 'opencals'));
-		expect(loginFolder('darwin', { XDG_CONFIG_HOME: 'relative' })).toBe(join(homedir(), '.config', 'opencals'));
-		expect(loginFolder('win32', { LOCALAPPDATA: '' })).toBe(join(homedir(), 'AppData', 'Local', 'opencals'));
+		expect(loginFolder('linux', {})).toBe(join(homedir(), '.config', 'opencals-cli'));
+		expect(loginFolder('darwin', { XDG_CONFIG_HOME: 'relative' })).toBe(join(homedir(), '.config', 'opencals-cli'));
+		expect(loginFolder('win32', { LOCALAPPDATA: '' })).toBe(join(homedir(), 'AppData', 'Local', 'opencals-cli'));
 	});
 
 	it.skipIf(process.platform === 'win32')('follows XDG_CONFIG_HOME', () => {
-		expect(loginFolder('linux', { XDG_CONFIG_HOME: '/config' })).toBe('/config/opencals');
+		expect(loginFolder('linux', { XDG_CONFIG_HOME: '/config' })).toBe('/config/opencals-cli');
 	});
 });

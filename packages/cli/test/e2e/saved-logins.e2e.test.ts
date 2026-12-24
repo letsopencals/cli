@@ -18,7 +18,7 @@ const mode = (path: string) => (statSync(path).mode & 0o777).toString(8);
 
 describe.skipIf(process.platform === 'win32')('saved logins', () => {
 	const session = useTestSession();
-	const folder = () => join(session.computer.home, '.config', 'opencals');
+	const folder = () => join(session.computer.home, '.config', 'opencals-cli');
 	const file = () => join(folder(), `${encodeURIComponent(session.opencals.origin)}.json`);
 
 	describe.each(['darwin', 'linux'] as const)('on %s', (platform) => {
@@ -61,7 +61,7 @@ describe.skipIf(process.platform === 'win32')('saved logins', () => {
 		const run = await computer.signIn({ platform: 'win32' });
 
 		expect(await run.exitCode).toBe(0);
-		expect(run.stdout).toContain(join(computer.home, 'AppData', 'Local', 'opencals'));
+		expect(run.stdout).toContain(join(computer.home, 'AppData', 'Local', 'opencals-cli'));
 		expect(run.stderr).not.toContain('keychain');
 	});
 
@@ -114,6 +114,30 @@ describe.skipIf(process.platform === 'win32')('saved logins', () => {
 
 		expect(await (await computer.signIn(options)).exitCode).toBe(0);
 		expect(mode(file())).toBe('600');
+	});
+
+	it('are refused in a folder others can write to, before the browser opens', async () => {
+		const { computer } = session;
+		mkdirSync(folder(), { recursive: true });
+		chmodSync(folder(), 0o777);
+		const run = await computer.run(['login', '--json'], { platform: 'linux', keychain: 'missing' });
+
+		expect(await run.exitCode).toBe(1);
+		expect(run.json).toMatchObject({ error: { code: 'login_folder_not_private' } });
+		expect(mode(folder())).toBe('777');
+		expect(computer.startedPrograms).toEqual([]);
+	});
+
+	it('leave the files and permissions of other Opencals tools alone', async () => {
+		const { computer } = session;
+		const otherFolder = join(computer.home, '.config', 'opencals');
+		mkdirSync(otherFolder, { recursive: true });
+		chmodSync(otherFolder, 0o755);
+		writeFileSync(join(otherFolder, 'tool.conf'), 'theirs');
+		await computer.signIn({ platform: 'linux', keychain: 'missing' });
+
+		expect(mode(otherFolder)).toBe('755');
+		expect(readdirSync(otherFolder)).toEqual(['tool.conf']);
 	});
 
 	it('are not left behind on the server when they can’t be saved', async () => {
