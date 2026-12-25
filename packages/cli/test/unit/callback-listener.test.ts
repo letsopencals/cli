@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { connect } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -32,13 +33,26 @@ describe('CallbackListener', () => {
 		const page = await visit(at('/approved'));
 		expect(page.status).toBe(200);
 		expect(page.text).toContain('Go back to your terminal');
-		expect(page.text).not.toMatch(/src=|href=|<script|<style/);
+		expect(page.text).not.toMatch(/src=|href=|<script|<link|@import|url\((?!#)/);
 	});
 
 	it('takes a cancel', async () => {
 		expect(await visit(callback(`error=access_denied&state=${STATE}`))).toMatchObject({ location: '/cancelled' });
 		expect(await listener.answer).toEqual({ kind: 'cancelled' });
 		expect((await visit(at('/cancelled'))).text).toContain('Sign-in cancelled');
+	});
+
+	it('allows its own style and nothing else', async () => {
+		await visit(callback(`code=${CODE}&state=${STATE}`));
+		const { headers, text } = await visit(at('/approved'));
+
+		const style = /<style>([\s\S]*)<\/style>/.exec(text)?.[1] ?? '';
+		const hash = createHash('sha256').update(style).digest('base64');
+		expect(style).not.toBe('');
+		expect(headers['content-security-policy']).toBe(
+			`default-src 'none'; style-src 'sha256-${hash}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+		);
+		expect(text).not.toContain(' style="');
 	});
 
 	it('sends no-store, no-referrer and no CORS with everything', async () => {

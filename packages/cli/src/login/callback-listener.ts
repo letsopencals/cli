@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { sendMovedTo, sendNotFound, sendPage } from './result-page';
+import { sendMovedTo, sendNotFound, sendPage, type ResultPage } from './result-page';
 
 export type SignInAnswer = { kind: 'approved'; code: string } | { kind: 'cancelled' };
 
@@ -15,15 +15,21 @@ const LAST_PAGE_WAIT_MS = 2_000;
 const RESULT_PAGES = {
 	approved: {
 		path: '/approved',
+		tone: 'success',
 		title: 'Go back to your terminal',
-		text: 'The Opencals CLI got your approval and finishes signing in there. You can close this window.',
+		text: 'You approved this computer. The Opencals CLI finishes signing in there, and you can close this window.',
+		outcome: 'Approved in the browser',
+		next: 'Finishing in your terminal',
 	},
 	cancelled: {
 		path: '/cancelled',
+		tone: 'neutral',
 		title: 'Sign-in cancelled',
-		text: 'The Opencals CLI was not signed in. You can close this window.',
+		text: 'The Opencals CLI was not signed in, and nothing was changed. You can close this window.',
+		outcome: 'Cancelled in the browser',
+		next: 'Run opencals login to try again',
 	},
-} as const;
+} as const satisfies Record<SignInAnswer['kind'], ResultPage & { path: string }>;
 
 /**
  * Waits on this computer for the browser to bring the answer. It takes one answer, and only one that comes to the right
@@ -99,7 +105,7 @@ export class CallbackListener {
 
 	private showResult({ kind }: SignInAnswer, response: ServerResponse): void {
 		response.on('finish', this.resolvePageShown);
-		sendPage(response, RESULT_PAGES[kind].title, RESULT_PAGES[kind].text);
+		sendPage(response, RESULT_PAGES[kind]);
 	}
 
 	private async waitForLastPage(): Promise<void> {
