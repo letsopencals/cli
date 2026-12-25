@@ -21,7 +21,7 @@ export class RunningPrograms {
 		this.failure = new Promise((_, reject) => (this.fail = reject));
 	}
 
-	/** Aborted when everything has to end. For requests, downloads and loops that would go on. */
+	/** Aborted when everything has to end, which is also the moment one program does. For requests, downloads and loops that would go on. */
 	get stop(): AbortSignal {
 		return this.stopping.signal;
 	}
@@ -30,6 +30,8 @@ export class RunningPrograms {
 		this.stop.throwIfAborted();
 		const program = new Program(start);
 		this.programs.push(program);
+		const stop = () => this.stopping.abort();
+		void program.exited.then(stop, stop);
 		void program.ended.then(this.fail);
 
 		return program;
@@ -60,7 +62,12 @@ export async function runUntilStopped(
 	process.on('exit', programs.endNow);
 
 	try {
-		await Promise.race([interrupts.first, programs.failure, work(programs).then(() => forever)]);
+		// Work that gives up because a program ended says nothing new: `failure` follows, with the program's last lines.
+		const failedWork = work(programs).then(
+			() => forever,
+			(error) => (programs.stop.aborted ? forever : Promise.reject(error)),
+		);
+		await Promise.race([interrupts.first, programs.failure, failedWork]);
 		output.message('Stopping. Press Ctrl+C again to stop right away.');
 	} finally {
 		await programs.stopAll(interrupts.second);

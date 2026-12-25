@@ -31,7 +31,9 @@ export interface ProgramStart {
 
 /** A program that runs next to the CLI until either of them ends. */
 export class Program {
-	/** What to tell the person when it ends, however that comes about. */
+	/** Settles the moment it ends, or can't be started. */
+	readonly exited: Promise<[exitCode: number | null, signal: string | null]>;
+	/** What to tell the person about its end, once its last output was read. */
 	readonly ended: Promise<CliError>;
 
 	private readonly child: ChildProcess;
@@ -47,6 +49,7 @@ export class Program {
 			// Input that stays open and empty: many watchers stop as soon as theirs ends.
 			stdio: 'pipe',
 		});
+		this.exited = once(this.child, 'exit') as typeof this.exited;
 		this.ended = this.untilEnded();
 
 		const { child } = this;
@@ -95,7 +98,7 @@ export class Program {
 		const closed = new Promise((resolve) => this.child.once('close', resolve));
 
 		try {
-			const [exitCode, signal] = (await once(this.child, 'exit')) as [number | null, string | null];
+			const [exitCode, signal] = await this.exited;
 			await settlesWithin(closed, LAST_OUTPUT_WAIT_MS);
 
 			return this.failure('program_ended', `ended with ${signal ?? `exit code ${exitCode}`}`);

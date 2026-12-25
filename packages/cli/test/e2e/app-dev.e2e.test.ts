@@ -247,6 +247,22 @@ describe('opencals app dev', () => {
 			expect(failed.stderr).toContain(`Port ${port} is already in use`);
 		});
 
+		it('says so when the port was taken while it asked', async () => {
+			const started = start();
+			await started.waitFor(/Run it/);
+			const other = createServer().listen(port, '127.0.0.1');
+			await once(other, 'listening');
+			started.type('y');
+			const exitCode = await started.exitCode;
+			other.close();
+
+			expect(exitCode).toBe(1);
+			expect(started.stderr).toContain(`Port ${port} is already in use`);
+			expect(started.stderr).not.toContain('still points at');
+			expect(startedCommands()).toBe(0);
+			expect(devConfigs()).toEqual([]);
+		});
+
 		it('names the organization when the app is another one’s', async () => {
 			edit(app.clientId, 'oc_client_other');
 

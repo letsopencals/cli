@@ -100,6 +100,26 @@ describe('programs', () => {
 		expect(writtenIds(folder).some(isRunning)).toBe(false);
 	});
 
+	it('stops the work the moment a program ends, and still tells its last lines', async () => {
+		// The child keeps the output open, so the last lines take their time.
+		const code = `
+			import { spawn } from 'node:child_process';
+			spawn(process.execPath, ['-e', 'setTimeout(() => undefined, 3000)'], { stdio: 'inherit' }).unref();
+			console.log(process.pid);
+			process.exitCode = 2;`;
+		let wasStopped: boolean | undefined;
+		const work = async (programs: RunningPrograms) => {
+			programs.start(script(code));
+			await until(() => lines.length > 0 && !isRunning(Number(lines[0])), 'the program has ended');
+			await new Promise((resolve) => setTimeout(resolve, 100));
+			wasStopped = programs.stop.aborted;
+			programs.stop.throwIfAborted();
+		};
+
+		await expect(run(work)).rejects.toThrow(/ended with exit code 2\. The last lines it printed:\nserver \| \d+/);
+		expect(wasStopped).toBe(true);
+	});
+
 	it('starts nothing anymore once it is stopping', async () => {
 		let late: unknown;
 		const work = async (programs: RunningPrograms) => {

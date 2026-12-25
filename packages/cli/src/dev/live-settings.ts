@@ -45,6 +45,7 @@ export class LiveSettings {
 		const config = toDeployableConfig(file, address);
 		const wanted = JSON.stringify(config);
 		if (wanted === this.applied) return 'unchanged';
+		stop.throwIfAborted();
 
 		const addressBefore = this.address;
 		this.applied = undefined;

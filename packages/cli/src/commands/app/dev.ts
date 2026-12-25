@@ -56,6 +56,8 @@ export const dev: Command = {
 			await runUntilStopped(output, async (programs) => {
 				const address = await openPublicAddress(programs, { ownTunnel, port, environment, output });
 				const { origin } = address;
+				// Again: the question and the download took their time, and the tunnel would show whatever is there now.
+				await assertPortFree(port);
 				const devServer = startDevServer(programs, {
 					command,
 					port,
