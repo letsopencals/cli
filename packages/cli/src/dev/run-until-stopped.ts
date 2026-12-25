@@ -60,6 +60,7 @@ export async function runUntilStopped(
 	const interrupts = new Interrupts();
 	// Also emitted after an error nobody caught, when nothing below runs anymore.
 	process.on('exit', programs.endNow);
+	let wasAsked = false;
 
 	try {
 		// Work that gives up because a program ended says nothing new: `failure` follows, with the program's last lines.
@@ -68,9 +69,11 @@ export async function runUntilStopped(
 			(error) => (programs.stop.aborted ? forever : Promise.reject(error)),
 		);
 		await Promise.race([interrupts.first, programs.failure, failedWork]);
-		output.message('Stopping. Press Ctrl+C again to stop right away.');
+		wasAsked = true;
 	} finally {
-		await programs.stopAll(interrupts.second);
+		const doing = 'Stopping. Press Ctrl+C again to stop right away';
+		const step = wasAsked ? { doing, plain: `${doing}.`, done: 'Stopped' } : { doing };
+		await output.step(step, () => programs.stopAll(interrupts.second));
 		process.off('exit', programs.endNow);
 		interrupts.ignore();
 	}

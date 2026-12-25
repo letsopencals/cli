@@ -35,7 +35,9 @@ export const deploy: Command = {
 		const message = readMessage(options);
 		const commit = findCommit(context.environment);
 		const session = await openSession(context);
-		const { app: linkedApp, sent } = await readSentConfig(session, fileName);
+		const { app: linkedApp, sent } = await context.output.step({ doing: `Reading ${fileName} and the app` }, () =>
+			readSentConfig(session, fileName),
+		);
 
 		const { app, version, comparison } = await applyChanges(
 			{
@@ -59,6 +61,10 @@ export const deploy: Command = {
 			throw withFileKeys(error, fileName);
 		});
 
+		const line = version
+			? `Deployed. ${app.name} is at version ${version.number} now.`
+			: `No changes: ${app.name} already has the settings of ${fileName}.`;
+
 		return {
 			json: {
 				status: version ? 'deployed' : 'no_changes',
@@ -67,11 +73,8 @@ export const deploy: Command = {
 				version,
 				comparison,
 			},
-			lines: [
-				version
-					? `Deployed. ${app.name} is at version ${version.number} now.`
-					: `No changes: ${app.name} already has the settings of ${fileName}.`,
-			],
+			lines: [line],
+			view: [{ sign: 'done', lines: [line] }],
 		};
 	},
 };

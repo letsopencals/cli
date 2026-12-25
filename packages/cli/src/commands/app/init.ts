@@ -9,12 +9,13 @@ import { toAppConfig, toConfigFile } from '../../app-config/convert-config';
 import { writeConfig } from '../../app-config/write-config';
 import { openLoginSession, type ApiSession } from '../../apps/api-session';
 import { withFileKeys } from '../../apps/explain-refusal';
-import { CliError, UsageError } from '../../core/cli-error';
+import { CliError, StoppedError, UsageError } from '../../core/cli-error';
 import { textOption, type Command, type CommandContext, type OptionValues } from '../../core/command';
 import type { CommandResult, Output } from '../../core/output';
 import { holdsSecret } from '../../core/secrets';
 import { chooseDashboard } from '../../core/server';
 import { untilInterrupted } from '../../login/until-interrupted';
+import { bold, colored, dim } from '../../look/line';
 import { deriveHandle, handleProblem } from '../../template/app-handle';
 import { copyTemplate } from '../../template/copy-template';
 import { ENV_FILE, OWNER_ONLY, writeEnvFile } from '../../template/env-file';
@@ -89,15 +90,21 @@ export const init: Command = {
 		}
 
 		const session = await openLoginSession(context, appCommand('init', configFile));
-		const { organization } = await readIdentity(session.api);
-		const name = readName(textOption(options, 'name') ?? (await terminal.ask('Name of the app:')));
+		const { organization } = await output.step({ doing: 'Checking your login' }, () => readIdentity(session.api));
+		const name = readName(textOption(options, 'name') ?? (await terminal.ask('Name of the app')));
 		const handle = readHandle(options, name);
 		const folder = new ProjectFolder(resolve(dir ?? handle));
 		await folder.assertNewOrEmpty(configFile);
 		const project = { name, handle, dir: dir ?? handle, folder, configFile, organization, dashboardOrigin };
 
-		output.message(`Creating ${name} (${handle}) in ${organization.name}.`);
-		const created = await untilInterrupted((stop) => createProject(project, session, context, stop));
+		const created = await output.step(
+			{
+				doing: `Creating ${name}`,
+				plain: `Creating ${name} (${handle}) in ${organization.name}.`,
+				done: `Created ${name} in ${organization.name}`,
+			},
+			() => untilInterrupted((stop) => createProject(project, session, context, stop)),
+		);
 
 		return resultOf(project, created);
 	},
@@ -138,7 +145,7 @@ async function createProject(
 	const { folder, handle } = project;
 	const created = await undoOnFailure(folder, async () => {
 		await copyTemplate(folder, handle);
-		if (stop.aborted) throw new CliError('stopped', 'Stopped. Nothing was created.');
+		if (stop.aborted) throw new StoppedError('stopped', 'Stopped. Nothing was created.');
 
 		return createTemplateApp(project, session, context.output);
 	});
@@ -223,6 +230,12 @@ function resultOf(
 	{ name, handle, dir, folder, configFile, organization }: NewProject,
 	{ app }: CreatedApp,
 ): CommandResult {
+	const steps = [
+		...(folder.path === process.cwd() ? [] : [`cd ${/\s/.test(dir) ? `"${dir}"` : dir}`]),
+		'npm install',
+		appCommand('dev', configFile),
+	];
+
 	return {
 		json: {
 			status: 'created',
@@ -238,9 +251,25 @@ function resultOf(
 			`${ENV_FILE} has the app's secrets, for this computer only. Git ignores it.`,
 			'',
 			'Next:',
-			...(folder.path === process.cwd() ? [] : [`  cd ${/\s/.test(dir) ? `"${dir}"` : dir}`]),
-			'  npm install',
-			`  ${appCommand('dev', configFile)}`,
+			...steps.map((step) => `  ${step}`),
+		],
+		view: [
+			'',
+			{
+				title: `${name} is ready`,
+				tone: 'green',
+				content: [
+					{
+						rows: [
+							[configFile, dim("The app's settings. Commit it.")],
+							[ENV_FILE, dim("The app's secrets, for this computer only. Git ignores it.")],
+						],
+					},
+					'',
+					bold('Next steps'),
+					{ rows: steps.map((step, index) => [`${index + 1}.`, colored('cyan', step)]) },
+				],
+			},
 		],
 	};
 }

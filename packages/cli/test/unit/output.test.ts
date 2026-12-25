@@ -20,18 +20,18 @@ describe('Output', () => {
 		expect(printed.stderr).toBe('a [hidden] b [hidden]\n[hidden]\n');
 	});
 
-	it('colors whole lines, only on a terminal that takes colors', () => {
-		const printed = (isTTY: boolean, allowsColor: boolean) => {
+	it('takes the colors of the text away and adds its own, only where there are colors', () => {
+		const printed = (hasColor: boolean) => {
 			let text = '';
-			const stream = { isTTY, write: (part: string) => (text += part) };
-			new Output(stream, stream, false, allowsColor).message({ text: 'gone \u001b[31m', color: 'red' }, 'plain');
+			const stream = { write: (part: string) => (text += part) };
+			const look = { isRich: false, hasColor, hasOldSigns: false };
+			new Output(stream, stream, false, { stdout: look, stderr: look }).message({ text: 'gone \u001b[31m', color: 'red' }, 'plain');
 
 			return text;
 		};
 
-		expect(printed(true, true)).toBe('\u001b[31mgone \u001b[39m\nplain\n');
-		expect(printed(false, true)).toBe('gone \nplain\n');
-		expect(printed(true, false)).toBe('gone \nplain\n');
+		expect(printed(true)).toBe('\u001b[31mgone \u001b[39m\nplain\n');
+		expect(printed(false)).toBe('gone \nplain\n');
 	});
 
 	it('cleans names and values in JSON', () => {

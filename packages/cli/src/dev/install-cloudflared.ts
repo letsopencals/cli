@@ -38,8 +38,22 @@ export async function installCloudflared({ build, folder, output, stop }: Cloudf
 }
 
 async function downloadProgram(build: CloudflaredBuild, output: Output, stop: AbortSignal): Promise<Buffer> {
-	output.message(`Downloading cloudflared ${CLOUDFLARED_VERSION} from GitHub, once, for the tunnel.`);
-	const download = await downloadFromGitHub(build.address, { stop, onProgress: quarterProgress(output) });
+	const quarters = quarterProgress(output);
+	const download = await output.step(
+		{
+			doing: 'Downloading the tunnel program, once',
+			plain: `Downloading cloudflared ${CLOUDFLARED_VERSION} from GitHub, once, for the tunnel.`,
+			done: 'Downloaded the tunnel program',
+		},
+		(step) =>
+			downloadFromGitHub(build.address, {
+				stop,
+				onProgress(received, total) {
+					if (output.isRich) step.progress(total ? received / total : 0);
+					else quarters(received, total);
+				},
+			}),
+	);
 	assertHash(download, build.downloadHash);
 	if (!build.isArchive) return download;
 

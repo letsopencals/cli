@@ -263,10 +263,13 @@ describe('opencals app deploy', () => {
 			expect(app).toMatchObject({ name: 'Meeting Notes', currentVersion: 13 });
 		});
 
-		it.skipIf(!hasPython)('works in a real terminal, with colors', async () => {
+		it.skipIf(!hasPython)('works in a real terminal, with colors when they are asked for', async () => {
 			const app = await linked();
 			dropPermission();
-			const done = await answering(HANDLE_QUESTION, 'meeting-notes', [], { hasRealTerminal: true });
+			const done = await answering(HANDLE_QUESTION, 'meeting-notes', [], {
+				hasRealTerminal: true,
+				environment: { FORCE_COLOR: '1' },
+			});
 
 			expect(done.stdout).toMatch(/\u001b\[31m {2}- permission +customers\.view[^\n]+\u001b\[39m/);
 			expect(done.stdout).toContain('Deployed. Meeting Notes is at version 13 now.');

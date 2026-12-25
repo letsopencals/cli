@@ -2,7 +2,8 @@ import type { DeveloperApp, AppConfigComparison } from '../api/developer-apps';
 import { fileKeyOf, type AppConfigChange } from '../app-config/app-config';
 import { columns } from '../core/columns';
 import type { JsonValue } from '../core/json';
-import type { Line } from '../core/output';
+import type { Block } from '../look/blocks';
+import { bold, colored, dim, GLUE, type Line, type Span } from '../look/line';
 
 /** The changes, and whatever else a comparison has to say. Two files are compared without the rest. */
 type ShownComparison = Pick<AppConfigComparison, 'changes'> & Partial<AppConfigComparison>;
@@ -18,6 +19,8 @@ const ITEM_NAMES: Readonly<Record<string, string>> = {
 	webhooks: 'webhook',
 };
 const LONGEST_VALUE = 80;
+const EDITS_TITLE = 'Changed outside this file since its last deploy or pull. This would undo it:';
+const BLOCKED_TITLE = "Opencals doesn't let this through:";
 
 /** `Meeting Notes (14 stores): changes to version 12`. */
 export function comparisonHeading(
@@ -42,12 +45,38 @@ export function comparisonLines(heading: string, comparison: ShownComparison): L
 	return [
 		heading,
 		...section('', changeLines(changes)),
-		...section('Changed outside this file since its last deploy or pull. This would undo it:', columns(editRows)),
+		...section(EDITS_TITLE, columns(editRows)),
 		...section('Left as it is:', leftAlone.map((name) => `  ${fileKeyOf(name)}`)),
 		...section(
-			"Opencals doesn't let this through:",
+			BLOCKED_TITLE,
 			blockedReasons(blocked).map((reason) => ({ text: `  ${reason}`, color: 'red' as const })),
 		),
+	];
+}
+
+/** The same for a terminal, where the values that go away are dim. */
+export function comparisonView(heading: string, comparison: ShownComparison): Block[] {
+	const { changes, dashboardEdits = [], leftAlone = [], blocked = [] } = comparison;
+	const editRows = dashboardEdits.map(({ version, createdAt, authorName, fields }) => [
+		`version ${version}`,
+		dim(createdAt.slice(0, 10)),
+		authorName ?? 'someone who has left',
+		fields.map(fileKeyOf).join(', '),
+	]);
+
+	return [
+		'',
+		bold(heading),
+		'',
+		...changesView(changes),
+		...(editRows.length > 0
+			? ['', { sign: 'warning' as const, lines: [EDITS_TITLE] }, { rows: editRows, indent: 2 }]
+			: []),
+		...(leftAlone.length > 0 ? ['', 'Left as it is:', ...leftAlone.map((name) => dim(`  ${fileKeyOf(name)}`))] : []),
+		...(blocked.length > 0
+			? ['', { sign: 'failed' as const, lines: [BLOCKED_TITLE, ...blockedReasons(blocked)] }]
+			: []),
+		'',
 	];
 }
 
@@ -70,18 +99,59 @@ function changeLines(changes: readonly AppConfigChange[]): Line[] {
 	});
 }
 
+/** The changes alone, with how many there are when there is more than one. */
+export function changesView(changes: readonly AppConfigChange[]): Block[] {
+	return [
+		{ rows: changes.map(changeCells), indent: 2 },
+		...(changes.length > 1 ? ['', dim(`  ${countChanges(changes)}`)] : []),
+	];
+}
+
+function changeCells(change: AppConfigChange): Line[] {
+	const { kind } = change;
+	const effect = describeEffect(change);
+
+	return [
+		colored(COLORS[kind], `${SIGNS[kind]} ${describeItem(change)}`),
+		[...subjectSpans(change), ...(effect ? [dim(`  ${effect}`)] : [])],
+	];
+}
+
+function subjectSpans(change: AppConfigChange): Span[] {
+	const values = changedValues(change);
+
+	return values
+		? [dim(values[0]), dim(` →${GLUE}`), { text: values[1] }]
+		: [{ text: describeSubject(change), isDim: change.kind === 'removed' }];
+}
+
+/** `1 added · 2 changed`. */
+function countChanges(changes: readonly AppConfigChange[]): string {
+	return (['added', 'changed', 'removed'] as const)
+		.map((kind) => ({ kind, count: changes.filter((change) => change.kind === kind).length }))
+		.filter(({ count }) => count > 0)
+		.map(({ kind, count }) => `${count} ${kind}`)
+		.join(' · ');
+}
+
 function describeItem({ field }: AppConfigChange): string {
 	return Object.hasOwn(ITEM_NAMES, field) ? String(ITEM_NAMES[field]) : fileKeyOf(field);
 }
 
-function describeSubject({ field, kind, key, before, after }: AppConfigChange): string {
+function describeSubject(change: AppConfigChange): string {
+	const { kind, key, before, after } = change;
 	if (key !== undefined && kind !== 'changed') return key;
 	if (key !== undefined) return `${key}: ${describeParts(before, after)}`;
 	if (Array.isArray(before)) return 'in another order';
-	if (field === 'embedded') return `${before} → ${after}`;
-	if (kind === 'added') return shorten(after);
 
-	return kind === 'removed' ? shorten(before) : `${shorten(before)} → ${shorten(after)}`;
+	return changedValues(change)?.join(' → ') ?? shorten(kind === 'added' ? after : before);
+}
+
+/** Before and after, for a field with one value. */
+function changedValues({ field, kind, key, before, after }: AppConfigChange): [string, string] | undefined {
+	if (key !== undefined || Array.isArray(before)) return undefined;
+
+	return field === 'embedded' || kind === 'changed' ? [shorten(before), shorten(after)] : undefined;
 }
 
 /** The parts of a list item, such as an extension's title, that aren't the same. */

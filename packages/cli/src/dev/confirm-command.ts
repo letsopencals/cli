@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { CliError, ExitCode } from '../core/cli-error';
 import type { CommandContext, OptionValues } from '../core/command';
+import { colored, dim } from '../look/line';
 import { loginFolder } from '../credentials/login-file';
 import { ApprovedCommands, type ProjectCommand } from './approved-commands';
 
@@ -14,7 +15,7 @@ export async function confirmCommand(
 	options: OptionValues,
 ): Promise<boolean> {
 	if (options['no-input']) {
-		output.message(`Running ${project.command}`);
+		output.show([`Running ${project.command}`], [[dim('Running '), project.command]]);
 
 		return true;
 	}
@@ -29,7 +30,8 @@ export async function confirmCommand(
 		);
 	}
 
-	output.message('This folder wants to run a command on your computer:', `  ${project.command}`);
+	const request = 'This folder wants to run a command on your computer:';
+	output.show([request, `  ${project.command}`], ['', request, '', colored('cyan', `  ${project.command}`), '']);
 	if (!(await terminal.confirm('Run it, now and the next times?'))) return false;
 	await approved.add(project);
 

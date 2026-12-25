@@ -2,7 +2,9 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { setTimeout as wait } from 'node:timers/promises';
-import { CliError } from '../core/cli-error';
+import { CliError, ExitCode } from '../core/cli-error';
+import { labelled } from '../core/output';
+import { dim } from '../look/line';
 import { processTree, treeOptions, type ProcessTree } from './process-tree';
 import { settlesWithin } from './settles-within';
 
@@ -26,6 +28,8 @@ export interface ProgramStart {
 	environment: NodeJS.ProcessEnv;
 	/** Added when the program ends or fails by itself. */
 	advice?: string;
+	/** The person sees every line anyway, so a box with the failure doesn't have to repeat the last ones. */
+	isShown?: boolean;
 	onLine(line: string): void;
 }
 
@@ -68,16 +72,20 @@ export class Program {
 
 	/** A failure of this program with its last lines and the advice that goes with it. */
 	failure(code: string, sentence: string): CliError {
-		const { name, label, advice } = this.start;
+		const { name, label, advice, isShown } = this.start;
 		const printed = this.lastLines.map((line) => labelled(label, line));
+		const headline = `${name} ${sentence}.`;
+		const shownLines = isShown ? [] : ['', ...printed.map((line) => dim(line))];
 
 		return new CliError(
 			code,
 			[
-				`${name} ${sentence}. ${printed.length > 0 ? 'The last lines it printed:' : 'It printed nothing.'}`,
+				`${headline} ${printed.length > 0 ? 'The last lines it printed:' : 'It printed nothing.'}`,
 				...printed,
 				...(advice ? [advice] : []),
 			].join('\n'),
+			ExitCode.Failed,
+			{ title: 'Error', content: [headline, ...(printed.length > 0 ? shownLines : []), ...(advice ? ['', advice] : [])] },
 		);
 	}
 
@@ -135,8 +143,4 @@ export class Program {
 
 		return true;
 	}
-}
-
-export function labelled(label: string, line: string): string {
-	return `${label} | ${line}`;
 }

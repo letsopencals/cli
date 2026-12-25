@@ -18,6 +18,7 @@ process.exitCode = await runCli(
 		stdin: process.stdin,
 		stdout: process.stdout,
 		stderr: process.stderr,
+		platform: process.platform,
 	},
 	COMMANDS,
 );

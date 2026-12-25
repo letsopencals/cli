@@ -11,7 +11,7 @@ export async function endUnusedLogins(tokens: readonly string[], origin: string,
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 401) continue;
 
-			output.message(
+			output.warn(
 				"A login that is no longer used couldn't be ended on the server. Remove it under CLI access in the organization's settings.",
 			);
 		}

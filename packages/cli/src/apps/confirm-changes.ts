@@ -57,7 +57,7 @@ export async function confirmChanges(
 
 async function confirmRemoval(handle: string, removals: number, terminal: Terminal): Promise<boolean> {
 	const things = removals === 1 ? '1 thing' : `${removals} things`;
-	const answer = await terminal.ask(`This removes ${things}. Type the app's handle, ${handle}, to continue:`);
+	const answer = await terminal.ask(`This removes ${things}. Type the app's handle, ${handle}, to continue`);
 
 	return answer.trim() === handle;
 }

@@ -39,13 +39,15 @@ describe('startDevServer', () => {
 		rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
 	});
 
+	const printed = { hasColor: false, onLine: (line: string) => output.programLine('dev', line) };
+
 	/** Runs the code as the project's own `node server.cjs`. */
 	function run(code: string, use: (server: DevServer, programs: RunningPrograms) => Promise<void>): Promise<void> {
 		writeFileSync(join(folder, 'server.cjs'), code);
 
 		return runUntilStopped(output, async (programs) => {
 			const settings = { PORT: String(port), APP_BASE_URL: 'https://some-name.trycloudflare.com' };
-			await use(startDevServer(programs, { command: 'node server.cjs', port, isPickedPort, folder, settings, output }), programs);
+			await use(startDevServer(programs, { command: 'node server.cjs', port, isPickedPort, folder, settings, ...printed }), programs);
 			throw done;
 		});
 	}
@@ -62,7 +64,7 @@ describe('startDevServer', () => {
 	it('runs a line for the shell', async () => {
 		const command = 'echo first && echo second';
 		const work = async (programs: RunningPrograms) => {
-			startDevServer(programs, { command, port, isPickedPort: true, folder, settings: {}, output });
+			startDevServer(programs, { command, port, isPickedPort: true, folder, settings: {}, ...printed });
 		};
 
 		await expect(runUntilStopped(output, work)).rejects.toThrow('The dev server ended with exit code 0');

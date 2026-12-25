@@ -42,7 +42,7 @@ export class ApiClient {
 			throw this.errorOf(refusal);
 		}
 
-		this.output.message(`Too many requests. Trying again in ${seconds(refusal.retryAfterSeconds)}.`);
+		this.output.warn(`Too many requests. Trying again in ${seconds(refusal.retryAfterSeconds)}.`);
 		await wait(refusal.retryAfterSeconds * 1000);
 
 		const secondAnswer = await this.fetchAnswer(request);

@@ -18,7 +18,10 @@ export const pull: Command = {
 		if (!inspected.clientId) throw invalidConfig(fileName, inspected.problems);
 
 		const session = await openSession(context);
-		const app = await findLinkedApp(session, inspected.clientId, fileName);
+		const { clientId } = inspected;
+		const app = await context.output.step({ doing: 'Reading the live settings' }, () =>
+			findLinkedApp(session, clientId, fileName),
+		);
 		await warnAboutUnsavedSettings(session, app, fileName, context.output);
 		const { status, changes } = await replaceConfig(fileName, { text, inspected }, app, context);
 		const version = app.currentVersion === null ? '' : `, version ${app.currentVersion}`;
@@ -37,6 +40,7 @@ export const pull: Command = {
 				changes,
 			},
 			lines: [lines[status]],
+			view: [{ sign: status === 'kept' ? 'warning' : 'done', lines: [lines[status]] }],
 		};
 	},
 };
