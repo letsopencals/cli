@@ -1,18 +1,24 @@
 import type { CliError } from './cli-error';
 import { mapStrings, type JsonObject } from './json';
 import { plainLine, plainText } from './plain-text';
+import { replaceSecrets } from './secrets';
+
+const COLORS = { red: 31, green: 32, yellow: 33 } as const;
+
+/** One line for people. A color only repeats what the text says: it is left out where it can't be shown. */
+export type Line = string | { text: string; color: keyof typeof COLORS };
 
 /** What a command found or did: `json` for `--json`, `lines` for people. */
 export interface CommandResult {
 	json: JsonObject;
-	lines: readonly string[];
+	lines: readonly Line[];
 }
 
 interface TextStream {
 	write(text: string): unknown;
+	isTTY?: boolean;
 }
 
-const DEVELOPER_TOKEN = /\bod[ct]_[A-Za-z0-9_-]{8,}/g;
 const HIDDEN = '[hidden]';
 
 /**
@@ -26,6 +32,8 @@ export class Output {
 		private readonly stdout: TextStream,
 		private readonly stderr: TextStream,
 		private readonly isJson: boolean,
+		/** For terminals only. */
+		private readonly allowsColor = false,
 	) {}
 
 	/** Never print this value, wherever it turns up. */
@@ -33,7 +41,7 @@ export class Output {
 		this.secrets.add(secret);
 	}
 
-	message(...lines: readonly string[]): void {
+	message(...lines: readonly Line[]): void {
 		this.write(this.stderr, lines);
 	}
 
@@ -64,8 +72,16 @@ export class Output {
 		this.stdout.write(`${JSON.stringify(safe, null, 2)}\n`);
 	}
 
-	private write(stream: TextStream, lines: readonly string[]): void {
-		stream.write(lines.map((line) => `${this.clean(line)}\n`).join(''));
+	private write(stream: TextStream, lines: readonly Line[]): void {
+		stream.write(lines.map((line) => `${this.render(stream, line)}\n`).join(''));
+	}
+
+	private render(stream: TextStream, line: Line): string {
+		if (typeof line === 'string') return this.clean(line);
+
+		const text = this.clean(line.text);
+
+		return this.allowsColor && stream.isTTY ? `\u001b[${COLORS[line.color]}m${text}\u001b[39m` : text;
 	}
 
 	private clean(line: string): string {
@@ -76,6 +92,6 @@ export class Output {
 		let safe = text;
 		for (const secret of this.secrets) safe = safe.replaceAll(secret, HIDDEN);
 
-		return safe.replace(DEVELOPER_TOKEN, HIDDEN);
+		return replaceSecrets(safe, HIDDEN);
 	}
 }

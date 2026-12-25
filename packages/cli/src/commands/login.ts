@@ -2,7 +2,7 @@ import { ApiClient } from '../api/api-client';
 import { ApiError } from '../api/api-error';
 import { readIdentity, type DeveloperIdentity } from '../api/developer-session';
 import { UsageError } from '../core/cli-error';
-import type { Command, CommandContext, OptionValues } from '../core/command';
+import { textOption, type Command, type CommandContext, type OptionValues } from '../core/command';
 import type { CommandResult, Output } from '../core/output';
 import { chooseDashboard } from '../core/server';
 import { hasDeployToken } from '../credentials/credential';
@@ -39,8 +39,7 @@ export const login: Command = {
 		}
 
 		const port = readPort(options);
-		const dashboard = typeof options.dashboard === 'string' ? options.dashboard : undefined;
-		const dashboardOrigin = chooseDashboard(server, dashboard, environment);
+		const dashboardOrigin = chooseDashboard(server, textOption(options, 'dashboard'), environment);
 		const logins = systemLoginStore(environment);
 		const earlier = await findEarlierLogins(logins, server.origin, output);
 		const identity = earlier[0] && (await readLiveIdentity(earlier[0], server.origin, output));

@@ -1,6 +1,6 @@
 name: Release
 
-# Stages the package on npm through trusted publishing. Nothing is public until a maintainer approves it on npm with
+# Stages the packages on npm through trusted publishing. Nothing is public until a maintainer approves it on npm with
 # two-factor authentication.
 on:
   workflow_dispatch:
@@ -62,3 +62,6 @@ jobs:
           path: tarballs
       - name: Stage the CLI
         run: npm stage publish ./tarballs/opencals-cli-[0-9]*.tgz --access public
+      # After the CLI, which it needs in the same version.
+      - name: Stage create-app
+        run: npm stage publish ./tarballs/opencals-create-app-[0-9]*.tgz --access public

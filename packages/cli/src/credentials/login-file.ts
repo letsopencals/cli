@@ -1,10 +1,10 @@
-import { randomBytes } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
-import { lstat, mkdir, open, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, open, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { optionalText, requireRecord, type UnknownRecord } from '../api/response-reader';
 import { CliError } from '../core/cli-error';
+import { replaceFile } from '../core/replace-file';
 
 const OWNER_ONLY_FILE = 0o600;
 const OWNER_ONLY_FOLDER = 0o700;
@@ -38,26 +38,12 @@ export class LoginFiles {
 		}
 	}
 
-	/** Written beside the old file and moved over it, so that there is never half a login. */
 	async write(origin: string, token: string): Promise<void> {
 		const path = this.pathOf(origin);
 		await mkdir(this.folder, { recursive: true, mode: OWNER_ONLY_FOLDER });
 		await this.statFile(path);
 
-		const temporaryPath = `${path}.${randomBytes(6).toString('hex')}.tmp`;
-		try {
-			const file = await open(temporaryPath, 'wx', OWNER_ONLY_FILE);
-			try {
-				await file.writeFile(`${JSON.stringify({ server: origin, token }, null, 2)}\n`);
-				await file.sync();
-			} finally {
-				await file.close();
-			}
-			await rename(temporaryPath, path);
-		} catch (error) {
-			await rm(temporaryPath, { force: true });
-			throw error;
-		}
+		await replaceFile(path, `${JSON.stringify({ server: origin, token }, null, 2)}\n`, OWNER_ONLY_FILE);
 	}
 
 	async remove(origin: string): Promise<void> {

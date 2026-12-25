@@ -2,7 +2,7 @@
  * Text that must not be published, by kind. Repositories, hosts and addresses that are public are listed here too.
  * package-lock.json holds hashes and other people's notices, so rules with `skipInLockfile` don't read it.
  */
-const PUBLIC_REPOSITORIES = 'app-bridge|admin-sdk|cli';
+const PUBLIC_REPOSITORIES = 'app-bridge|admin-sdk|cli|opencals-app-template';
 const PUBLIC_EMAIL_DOMAINS = 'users\\.noreply\\.github\\.com|example\\.(?:com|org|net)';
 /** Standards and algorithms written like an internal id. */
 const STANDARD_NAMES = 'SHA|UTF|AES|ISO|RFC|RSA|HMAC|HS|ES|RS|P|CVE|GHSA|MD|BCP|TLS|HTTP|ISC|BSD|MIT|L?GPL|MPL|CC|BY';

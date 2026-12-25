@@ -1,5 +1,5 @@
-// Checks the CLI as a stranger gets it: packs a fresh clone of the last commit, inspects the tarball, installs it in an
-// empty folder and runs the end-to-end tests against that copy, on this Node and on the oldest supported one.
+// Checks the packages as a stranger gets them: packs a fresh clone of the last commit, inspects the tarballs, installs
+// them in an empty folder and runs the end-to-end tests against that copy, on this Node and on the oldest supported one.
 //   npm run check:tarballs
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,7 +9,13 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OLDEST_NODE = '20';
-const EXPECTED_FILE = /^(package\.json|README\.md|LICENSE|dist\/.+\.js)$/;
+/** Only what the published packages are meant to hold, by the start of their tarball's name. */
+const EXPECTED_FILES = {
+	'opencals-cli-': /^(package\.json|README\.md|LICENSE|dist\/.+\.js|schema\/opencals\.app\.schema\.json|template\/.+)$/,
+	'opencals-create-app-': /^(package\.json|README\.md|LICENSE|bin\/create-app\.js)$/,
+};
+/** npm drops or renames files with these names, so the template has them under another one. */
+const TEMPLATE_FILES = ['template/_gitignore', 'template/.env.example', 'template/package.json'];
 const INSTALL_SCRIPTS = ['preinstall', 'install', 'postinstall', 'prepare'];
 /** npm and npx are scripts on Windows, which only a shell can start. */
 const needsShell = (command) => process.platform === 'win32' && ['npm', 'npx'].includes(command);
@@ -51,52 +57,68 @@ function packFreshClone() {
 	run(process.execPath, ['scripts/pack.mjs', join(work, 'tarballs')], { cwd: repo });
 
 	const tarballs = readdirSync(join(work, 'tarballs'));
-	const tarball = tarballs.find((file) => file.startsWith('opencals-cli-'));
-	if (!tarball) throw new Error(`no tarball of the CLI in ${tarballs}`);
 
-	return join(work, 'tarballs', tarball);
+	return Object.entries(EXPECTED_FILES).map(([prefix, expected]) => {
+		const tarball = tarballs.find((file) => file.startsWith(prefix));
+		if (!tarball) throw new Error(`no tarball ${prefix} in ${tarballs}`);
+
+		return { tarball: join(work, 'tarballs', tarball), expected };
+	});
 }
 
-function inspect(tarball) {
+function inspect({ tarball, expected }) {
 	step(`Inspect ${basename(tarball)}`);
 	const files = run('tar', ['-tzf', basename(tarball)], { cwd: join(work, 'tarballs') })
 		.trim()
 		.split(/\r?\n/)
 		.map((file) => file.replace(/^package\//, ''));
-	const unexpected = files.filter((file) => !EXPECTED_FILE.test(file));
+	const unexpected = files.filter((file) => !expected.test(file));
 	check(unexpected.length === 0, `${files.length} files, none unexpected ${unexpected}`);
-	for (const required of ['README.md', 'LICENSE']) check(files.includes(required), `has ${required}`);
+	const isCli = files.some((file) => file.startsWith('template/'));
+	for (const required of ['README.md', 'LICENSE', ...(isCli ? TEMPLATE_FILES : [])]) check(files.includes(required), `has ${required}`);
 
 	run('npx', ['publint', 'run', tarball, '--strict'], { cwd: repo });
 	console.log('  ok: publint');
 }
 
-function install(tarball) {
-	step('Install it in an empty folder');
+function install(tarballs) {
+	step('Install them in an empty folder');
 	const project = join(work, 'project');
 	mkdirSync(project);
 	writeFileSync(join(project, 'package.json'), '{"private":true}');
-	run('npm', ['install', '--silent', '--no-audit', '--no-fund', tarball], { cwd: project });
+	run('npm', ['install', '--silent', '--no-audit', '--no-fund', ...tarballs], { cwd: project });
 
-	const folder = join(project, 'node_modules/@opencals/cli');
-	const { version, dependencies = {}, scripts = {} } = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8'));
+	const folder = join(project, 'node_modules/@opencals');
+	const manifestOf = (name) => JSON.parse(readFileSync(join(folder, name, 'package.json'), 'utf8'));
+	const { version, dependencies, scripts = {} } = manifestOf('cli');
 	const installed = readdirSync(join(project, 'node_modules')).filter((name) => !name.startsWith('.'));
-	check(Object.keys(dependencies).length === 0 && installed.join() === '@opencals', 'it brings no other package');
+	const versions = Object.entries(dependencies).join();
+	check(
+		/^smol-toml,\d+\.\d+\.\d+$/.test(versions) && installed.sort().join() === '@opencals,smol-toml',
+		`it brings only ${versions}`,
+	);
+	check(manifestOf('create-app').dependencies['@opencals/cli'] === version, 'create-app runs this version of the CLI');
 	check(!INSTALL_SCRIPTS.some((name) => name in scripts), 'it runs nothing on install');
 	check(
 		run('npx', ['--no-install', 'opencals', '--version'], { cwd: project }).trim() === version,
 		`opencals ${version} runs`,
 	);
 
-	return join(folder, 'dist/opencals.js');
+	return { cli: join(folder, 'cli/dist/opencals.js'), createApp: join(folder, 'create-app/bin/create-app.js') };
 }
 
-function testOn(node, entry) {
+function testOn(node, { cli, createApp }) {
 	const version = run(node, ['--version']).trim();
 	step(`Run the end-to-end tests on Node ${version}`);
 	const output = run('npx', ['vitest', 'run', 'test/e2e'], {
 		cwd: repo,
-		env: { ...process.env, OPENCALS_CLI_ENTRY: entry, OPENCALS_CLI_NODE: node, NO_COLOR: '1' },
+		env: {
+			...process.env,
+			OPENCALS_CLI_ENTRY: cli,
+			OPENCALS_CREATE_APP_ENTRY: createApp,
+			OPENCALS_CLI_NODE: node,
+			NO_COLOR: '1',
+		},
 	});
 	console.log(`  ok: ${/Tests .*/.exec(output)?.[0]}`);
 }
@@ -106,12 +128,12 @@ function oldestNode() {
 }
 
 try {
-	const tarball = packFreshClone();
-	inspect(tarball);
-	const entry = install(tarball);
-	testOn(process.execPath, entry);
-	testOn(oldestNode(), entry);
-	console.log('\nThe tarball is good.');
+	const packed = packFreshClone();
+	packed.forEach(inspect);
+	const entries = install(packed.map(({ tarball }) => tarball));
+	testOn(process.execPath, entries);
+	testOn(oldestNode(), entries);
+	console.log('\nThe tarballs are good.');
 } finally {
 	rmSync(work, { recursive: true, force: true });
 }

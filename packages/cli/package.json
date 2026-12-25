@@ -2,7 +2,7 @@
 	"name": "@opencals/cli",
 	"version": "0.1.0",
 	"private": true,
-	"description": "The Opencals command line: sign in and work on your Opencals apps from the terminal",
+	"description": "The Opencals command line: create Opencals apps and work on them from the terminal",
 	"keywords": ["opencals", "booking", "cli"],
 	"license": "MIT",
 	"homepage": "https://github.com/letsopencals/cli/tree/main/packages/cli#readme",
@@ -16,7 +16,7 @@
 	"engines": {
 		"node": ">=20"
 	},
-	"files": ["dist"],
+	"files": ["dist", "schema", "template"],
 	"bin": {
 		"opencals": "dist/opencals.js"
 	},
@@ -27,6 +27,9 @@
 		"build": "tsdown",
 		"typecheck": "tsc -p tsconfig.json",
 		"prepack": "npm run build"
+	},
+	"dependencies": {
+		"smol-toml": "1.9.1"
 	},
 	"publishConfig": {
 		"access": "public"

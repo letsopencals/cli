@@ -1,0 +1,172 @@
+{
+	"$schema": "http://json-schema.org/draft-07/schema#",
+	"$id": "https://unpkg.com/@opencals/cli/schema/opencals.app.schema.json",
+	"title": "Opencals app configuration",
+	"description": "The complete configuration of one Opencals app. Safe to commit: it holds no secrets. opencals app validate checks every rule.",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["schema", "client_id", "name", "embedded", "redirect_urls", "access"],
+	"properties": {
+		"schema": {
+			"description": "The version of this file's format.",
+			"const": 1
+		},
+		"client_id": {
+			"description": "The app the file belongs to, by the client id on its page in the dashboard.",
+			"type": "string",
+			"pattern": "^[\\w-]+$",
+			"maxLength": 100
+		},
+		"pulled_version": {
+			"description": "The app's version when the file was last pulled. Written by opencals app link and pull: don't edit it.",
+			"type": "integer",
+			"minimum": 1,
+			"maximum": 2147483647
+		},
+		"name": {
+			"description": "The app's name, as merchants see it.",
+			"type": "string",
+			"pattern": "\\S",
+			"maxLength": 100
+		},
+		"description": {
+			"description": "What the app does, in a sentence or two.",
+			"type": "string",
+			"minLength": 1,
+			"maxLength": 500
+		},
+		"url": {
+			"description": "The app's address, which the dashboard opens. http only on localhost and 127.0.0.1.",
+			"type": "string",
+			"pattern": "^https?://[^\\s<>]+$",
+			"maxLength": 2048
+		},
+		"embedded": {
+			"description": "Whether the app opens inside the dashboard. It needs url.",
+			"type": "boolean"
+		},
+		"redirect_urls": {
+			"description": "Where a sign-in may return to. Each has to match exactly.",
+			"type": "array",
+			"maxItems": 5,
+			"items": {
+				"description": "A full address, or a path in the app, which starts from the origin of url.",
+				"type": "string",
+				"pattern": "^(/(?![/\\\\])|https?://)[^\\s<>#]*$",
+				"maxLength": 2048
+			}
+		},
+		"compliance_url": {
+			"description": "Where Opencals sends requests to erase data. A full address, or a path in the app, which starts from the origin of url. It needs https.",
+			"type": "string",
+			"pattern": "^(/(?![/\\\\])|https://)[^\\s<>]*$",
+			"maxLength": 2048
+		},
+		"access": {
+			"description": "What the app can reach in a store.",
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["modes", "permissions"],
+			"properties": {
+				"modes": {
+					"description": "store: the store's own access. personal: each member's own access.",
+					"type": "array",
+					"minItems": 1,
+					"items": {
+						"enum": ["store", "personal"]
+					}
+				},
+				"permissions": {
+					"description": "The permissions the app asks for. A new one waits for each store's approval.",
+					"type": "array",
+					"maxItems": 100,
+					"items": {
+						"type": "string",
+						"pattern": "\\S",
+						"maxLength": 100
+					}
+				}
+			}
+		},
+		"extensions": {
+			"description": "The parts of the app that the dashboard shows on its own pages. The app must be embedded.",
+			"type": "array",
+			"maxItems": 20,
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["handle", "target", "title", "path"],
+				"properties": {
+					"handle": {
+						"description": "The extension's own name, used once in the file.",
+						"type": "string",
+						"pattern": "^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$"
+					},
+					"target": {
+						"description": "Where it shows: a block is a card on the page, an action an item in its More actions menu. One block and up to five actions for each page.",
+						"enum": ["appointment.details.block", "order.details.block", "customer.details.block", "appointment.details.action", "order.details.action", "customer.details.action"]
+					},
+					"title": {
+						"description": "What the dashboard calls it.",
+						"type": "string",
+						"pattern": "\\S",
+						"maxLength": 40
+					},
+					"path": {
+						"description": "The extension's page in the app.",
+						"type": "string",
+						"pattern": "^/(?!/)[A-Za-z0-9\\-._~/%]*$",
+						"maxLength": 512
+					},
+					"size": {
+						"description": "An action's width: 560 or 720 px.",
+						"enum": ["default", "large"]
+					}
+				},
+				"if": {
+					"properties": {
+						"target": {
+							"pattern": "\\.block$"
+						}
+					}
+				},
+				"then": {
+					"not": {
+						"required": ["size"]
+					}
+				}
+			}
+		},
+		"dev": {
+			"description": "What opencals app dev runs. Opencals never gets it.",
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["command"],
+			"properties": {
+				"command": {
+					"description": "Starts the dev server.",
+					"type": "string",
+					"pattern": "^[^\\n\\r]*\\S[^\\n\\r]*$",
+					"maxLength": 1000
+				},
+				"port": {
+					"description": "The one port the dev server can listen on. Without it, opencals app dev picks a free one and gives it to the command as PORT.",
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 65535
+				}
+			}
+		}
+	},
+	"if": {
+		"required": ["embedded"],
+		"properties": {
+			"embedded": {
+				"const": true
+			}
+		}
+	},
+	"then": {
+		"required": ["url"]
+	}
+}

@@ -1,13 +1,19 @@
 // Loaded into the CLI's process before the CLI. It stands between the tests and the real system: the keychain and the
 // browser are replaced, and starting any other program fails.
 import childProcess from 'node:child_process';
+import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import fs, { appendFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const { TEST_FOLDER, TEST_KEYCHAIN, TEST_BROWSER, TEST_PLATFORM, TEST_TERMINAL, TEST_FAST_TIMERS } = process.env;
+const { TEST_FOLDER, TEST_KEYCHAIN, TEST_BROWSER, TEST_PLATFORM, TEST_TERMINAL, TEST_FAST_TIMERS, TEST_CLOUDFLARED_HASH } =
+	process.env;
 const FAKE_KEYCHAIN = fileURLToPath(new URL('./fake-keychain.mjs', import.meta.url));
+const FAKE_CLOUDFLARED = fileURLToPath(new URL('./fake-cloudflared.mjs', import.meta.url));
+/** What a test puts where the CLI keeps cloudflared. */
+const CLOUDFLARED_CONTENT = 'a cloudflared for tests';
 const KEYCHAIN_PROGRAMS = ['security', 'secret-tool'];
 const BROWSER_PROGRAMS = ['open', 'xdg-open', 'rundll32.exe'];
 const FAST_TIMER_FACTOR = 1000;
@@ -38,6 +44,12 @@ function spawnInstead(program, args, options) {
 		});
 	}
 
+	// The project's own dev command, which each test writes itself.
+	if (options.shell) return spawn(program, args, { ...options, env });
+	if (name.includes('cloudflared') && program.startsWith(TEST_FOLDER)) {
+		return spawn(process.execPath, [FAKE_CLOUDFLARED, ...args], { ...options, env });
+	}
+
 	throw new Error(`The tests don't allow the CLI to start ${program}`);
 }
 
@@ -46,6 +58,33 @@ const isInstalled = { 'secret-tool': TEST_KEYCHAIN !== 'missing', 'xdg-open': TE
 fs.existsSync = (path) => {
 	const name = basename(String(path));
 	return name in isInstalled ? isInstalled[name] && dirname(String(path)) === '/usr/bin' : existsSync(path);
+};
+
+if (TEST_CLOUDFLARED_HASH) {
+	const { createHash } = crypto;
+	const fakeHash = createHash('sha256').update(CLOUDFLARED_CONTENT).digest('hex');
+	// Only for that one content. Any other file still has its own hash, and is refused.
+	crypto.createHash = (...of) => {
+		const hash = createHash(...of);
+		const digest = hash.digest.bind(hash);
+		hash.digest = (...as) => {
+			const result = digest(...as);
+			return result === fakeHash ? TEST_CLOUDFLARED_HASH : result;
+		};
+		return hash;
+	};
+}
+
+dns.Resolver = class {
+	setServers() {}
+	resolveNs = async () => ['ns.example.com'];
+	resolve4 = async () => ['192.0.2.1'];
+};
+
+const { fetch } = globalThis;
+globalThis.fetch = async (address, options) => {
+	if (new URL(address).hostname !== '127.0.0.1') throw new TypeError('fetch failed', { cause: new Error('no network in tests') });
+	return fetch(address, options);
 };
 syncBuiltinESMExports();
 

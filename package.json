@@ -9,20 +9,22 @@
 		"node": "^22.18 || ^24.11 || >=26"
 	},
 	"scripts": {
-		"build": "npm run build --workspaces",
-		"typecheck": "npm run typecheck --workspaces",
+		"build": "npm run build --workspaces --if-present",
+		"typecheck": "npm run typecheck --workspaces --if-present",
 		"pretest": "npm run build",
 		"test": "vitest run",
 		"check:tarballs": "node scripts/check-tarballs.mjs",
 		"scan:release": "node scripts/scan-release.mjs",
 		"scan:before-release": "node scripts/scan-release.mjs --require-terms",
-		"test:scan": "node --test scripts/scan-release.test.mjs",
+		"test:scan": "node --test scripts/*.test.mjs",
+		"sync:template": "node scripts/sync-template.mjs",
 		"changeset": "changeset",
 		"version-packages": "changeset version && npm install --package-lock-only"
 	},
 	"devDependencies": {
 		"@changesets/cli": "3.2.0",
 		"@types/node": "^20.19.0",
+		"ajv": "8.20.0",
 		"publint": "0.3.25",
 		"tsdown": "0.23.8",
 		"typescript": "^5.9.0",

@@ -18,6 +18,14 @@ export interface CommandOption {
 	summary: string;
 }
 
+/** A word after the command's own ones, such as the folder of `opencals app init my-app`. */
+export interface CommandPositional {
+	name: string;
+	summary: string;
+	/** Only the last ones may be. */
+	isOptional?: boolean;
+}
+
 export type OptionValues = Readonly<Record<string, string | boolean | undefined>>;
 
 /** One command. Adding it to the list in `commands/index.ts` is all it takes to run it and to show it in the help. */
@@ -27,7 +35,17 @@ export interface Command {
 	summary: string;
 	/** Its own options, next to the ones every command takes. */
 	options: Readonly<Record<string, CommandOption>>;
-	run(context: CommandContext, options: OptionValues): Promise<CommandResult>;
+	/** The words it takes after its own, in order. */
+	positionals?: readonly CommandPositional[];
+	/** `positionals` holds what was given for them. The required ones are always there. */
+	run(context: CommandContext, options: OptionValues, positionals: readonly string[]): Promise<CommandResult>;
+}
+
+/** An option's value, for the options that take one. */
+export function textOption(options: OptionValues, name: string): string | undefined {
+	const value = options[name];
+
+	return typeof value === 'string' ? value : undefined;
 }
 
 export function commandName(command: Command): string {
