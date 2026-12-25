@@ -464,6 +464,15 @@ describe('settings that app dev left', () => {
 		expect(exitCode).toBe(0);
 		expect(stderr).toContain('Check url before you use them.');
 	});
+
+	it('are not suspected in an app that has no versions', async () => {
+		const app = session.opencals.apps.add({ currentVersion: null });
+		await session.computer.signIn();
+
+		for (const args of [['link', '--client-id', app.clientId], ['pull']]) {
+			expect(await run(args, NO_TERMINAL)).toMatchObject({ exitCode: 0, stderr: '' });
+		}
+	});
 });
 
 describe('opencals app versions', () => {
@@ -512,7 +521,7 @@ describe('opencals app versions', () => {
 		expect(stdout).not.toContain('*');
 
 		app.versions.length = 0;
-		expect((await run(['versions'])).stdout).toContain('Meeting Notes has no versions yet.');
+		expect((await run(['versions'])).stdout).toBe('Meeting Notes has no versions yet. The first change makes one.\n');
 	});
 
 	it('shows a hostile name and message as text on their line', async () => {
