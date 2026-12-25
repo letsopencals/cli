@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { constants } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -160,6 +161,53 @@ describe.skipIf(!hasPython)('in a terminal', () => {
 		});
 	});
 
+	it.each([4, 10])('keeps the chosen app of a long list in sight in %i rows, without copies', async (rows) => {
+		for (let number = 1; number <= 24; number += 1) session.opencals.apps.add({ name: `App ${number}` });
+		await session.computer.signIn();
+		const run = start(['app', 'link'], { richRows: rows });
+		const showsHere = (pattern: RegExp) => untilScreen(run, COLUMNS, pattern, rows);
+		await showsHere(/❯ App 24/);
+		for (let number = 23; number >= 12; number -= 1) {
+			run.press(DOWN);
+			const screen = await showsHere(new RegExp(`❯ App ${number} `));
+			expect(screen.match(/Which app/g)).toHaveLength(1);
+			expect(screen.match(/❯/g)).toHaveLength(1);
+		}
+		run.press('\r');
+		await run.exitCode;
+
+		const screen = await screenOf(run.stdout, COLUMNS, rows);
+		expect(screen).toMatch(/^▣ Opencals {2}app link\n\n✔ Which app of Example Studio\? {2}App 12\n✔ /);
+	});
+
+	describe.each(['SIGTERM', 'SIGHUP'] as const)('is as before after %s', (signal) => {
+		const end = (run: CliRun) => {
+			process.kill(Number(readFileSync(join(session.computer.folder, 'cli.pid'), 'utf8')), signal);
+
+			return run.exitCode;
+		};
+
+		it('at the list', async () => {
+			session.opencals.apps.add();
+			await session.computer.signIn();
+			const run = start(['app', 'link']);
+			await shows(run, /Esc to leave/);
+
+			expect(await end(run)).toBe(128 + constants.signals[signal]);
+			expectTerminalAsBefore(run);
+		});
+
+		it('at a question', async () => {
+			await session.computer.signIn();
+			const run = start(['app', 'init']);
+			await shows(run, /\? Name of the app/);
+			await wait(50);
+
+			expect(await end(run)).toBe(128 + constants.signals[signal]);
+			expectTerminalAsBefore(run);
+		});
+	});
+
 	it('app dev starts, applies a save, and stops', async () => {
 		await linked();
 		const port = await freePort();
@@ -214,6 +262,9 @@ describe.skipIf(!hasPython)('in a terminal', () => {
 		expect(screen).toMatch(/✖ Starting the dev server\n/);
 		expect(screen.match(/SyntaxError in your code/g)).toHaveLength(1);
 		expect(screen).toMatch(/╭─ ✖ Error ─+╮\n[^╰]*The dev server ended with exit code 2\./);
+		// Nobody pressed it a first time.
+		expect(run.stdout).toContain('Stopping…');
+		expect(run.stdout).not.toContain('Press Ctrl+C again');
 		expect(await run.exitCode).toBe(1);
 	});
 

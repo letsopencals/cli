@@ -20,6 +20,7 @@ const ITEM_NAMES: Readonly<Record<string, string>> = {
 };
 const LONGEST_VALUE = 80;
 const EDITS_TITLE = 'Changed outside this file since its last deploy or pull. This would undo it:';
+const LEFT_ALONE_TITLE = 'Left as it is:';
 const BLOCKED_TITLE = "Opencals doesn't let this through:";
 
 /** `Meeting Notes (14 stores): changes to version 12`. */
@@ -46,7 +47,7 @@ export function comparisonLines(heading: string, comparison: ShownComparison): L
 		heading,
 		...section('', changeLines(changes)),
 		...section(EDITS_TITLE, columns(editRows)),
-		...section('Left as it is:', leftAlone.map((name) => `  ${fileKeyOf(name)}`)),
+		...section(LEFT_ALONE_TITLE, leftAlone.map((name) => `  ${fileKeyOf(name)}`)),
 		...section(
 			BLOCKED_TITLE,
 			blockedReasons(blocked).map((reason) => ({ text: `  ${reason}`, color: 'red' as const })),
@@ -72,7 +73,7 @@ export function comparisonView(heading: string, comparison: ShownComparison): Bl
 		...(editRows.length > 0
 			? ['', { sign: 'warning' as const, lines: [EDITS_TITLE] }, { rows: editRows, indent: 2 }]
 			: []),
-		...(leftAlone.length > 0 ? ['', 'Left as it is:', ...leftAlone.map((name) => dim(`  ${fileKeyOf(name)}`))] : []),
+		...leftAloneView(leftAlone),
 		...(blocked.length > 0
 			? ['', { sign: 'failed' as const, lines: [BLOCKED_TITLE, ...blockedReasons(blocked)] }]
 			: []),
@@ -105,6 +106,11 @@ export function changesView(changes: readonly AppConfigChange[]): Block[] {
 		{ rows: changes.map(changeCells), indent: 2 },
 		...(changes.length > 1 ? ['', dim(`  ${countChanges(changes)}`)] : []),
 	];
+}
+
+/** What Opencals didn't take over. */
+export function leftAloneView(leftAlone: readonly string[]): Block[] {
+	return leftAlone.length > 0 ? ['', LEFT_ALONE_TITLE, ...leftAlone.map((name) => dim(`  ${fileKeyOf(name)}`))] : [];
 }
 
 function changeCells(change: AppConfigChange): Line[] {

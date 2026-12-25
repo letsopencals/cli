@@ -20,6 +20,7 @@ import { LiveSettings } from '../../dev/live-settings';
 import { assertPortFree, pickFreePort } from '../../dev/local-port';
 import { openPublicAddress, readTunnelOption } from '../../dev/public-address';
 import { runUntilStopped } from '../../dev/run-until-stopped';
+import { untilAppAnswers } from '../../dev/until-app-answers';
 import { dim } from '../../look/line';
 
 const OTHER_PORT =
@@ -89,10 +90,7 @@ export const dev: Command = {
 					hasColor: output.hasColor,
 					onLine: log.add,
 				});
-				await output.step({ doing: 'Starting the dev server', done: 'Started the dev server' }, () =>
-					devServer.untilItAnswers(),
-				);
-				await output.step({ doing: "Waiting until the tunnel's address works" }, () => address.untilItIsConnected());
+				await untilAppAnswers(devServer, address, output);
 
 				const { api } = session;
 				const live = new LiveSettings({ api, app, fileName, file, origin, output, stop: programs.stop });

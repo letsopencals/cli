@@ -8,7 +8,7 @@ import { appCommand, readConfigText } from '../app-config/config-store';
 import { toDeployableConfig } from '../app-config/convert-config';
 import { parseConfig } from '../app-config/parse-config';
 import { withFileKeys } from '../apps/explain-refusal';
-import { changesView, comparisonLines, comparisonView } from '../apps/show-comparison';
+import { changesView, comparisonLines, comparisonView, leftAloneView } from '../apps/show-comparison';
 import { CliError } from '../core/cli-error';
 import type { Output } from '../core/output';
 import { dim, type Line } from '../look/line';
@@ -81,7 +81,7 @@ export class LiveSettings {
 	showChanges(comparison: AppConfigComparison): void {
 		const { origin, output } = this.start;
 		const { changes, leftAlone } = comparison;
-		const own = changes.filter((change) => !followsTunnel(change, changes, origin));
+		const own = withoutTunnelMoves(changes, origin);
 		const isViewed = own.length + leftAlone.length > 0;
 
 		output.show(
@@ -113,7 +113,13 @@ export class LiveSettings {
 
 			output.show(
 				[...this.changeLines(comparison), `Applied ${fileName}.`],
-				['', { sign: 'done', lines: [`Applied ${fileName}`] }, ...changesView(comparison.changes), ''],
+				[
+					'',
+					{ sign: 'done', lines: [`Applied ${fileName}`] },
+					...changesView(comparison.changes),
+					...leftAloneView(comparison.leftAlone),
+					'',
+				],
 			);
 		} catch (error) {
 			stop.throwIfAborted();
@@ -144,20 +150,23 @@ export class LiveSettings {
 	}
 }
 
-/** The same page at another origin: a new tunnel, or the app's own address that the tunnel stands in for. */
-function followsTunnel(
-	{ field, kind, key, before, after }: AppConfigChange,
-	changes: readonly AppConfigChange[],
-	origin: string,
-): boolean {
-	if (field === 'appUrl' || field === 'complianceUrl') {
-		return typeof before === 'string' && URL.canParse(before) && moveAddress(before, origin) === after;
-	}
-	if (field !== 'redirectUrls' || key === undefined || !URL.canParse(key)) return false;
-	const isMoved = (from: string | undefined, to: string) =>
-		from !== undefined && URL.canParse(from) && moveAddress(from, origin) === to;
+/**
+ * Without the addresses that are the same page at another origin: a new tunnel, or the app's own address that the tunnel
+ * stands in for. An added address stands in for one removed address only, so any other removed one stays.
+ */
+function withoutTunnelMoves(changes: readonly AppConfigChange[], origin: string): AppConfigChange[] {
+	const isMove = (before: unknown, after: unknown) =>
+		typeof before === 'string' && URL.canParse(before) && moveAddress(before, origin) === after;
+	const left = changes.filter(
+		({ field, before, after }) => !((field === 'appUrl' || field === 'complianceUrl') && isMove(before, after)),
+	);
 
-	return kind === 'removed'
-		? changes.some((other) => other.field === field && other.kind === 'added' && isMoved(key, other.key ?? ''))
-		: changes.some((other) => other.field === field && other.kind === 'removed' && isMoved(other.key, key));
+	for (const added of changes.filter(({ field, kind }) => field === 'redirectUrls' && kind === 'added')) {
+		const removed = left.find(
+			({ field, kind, key }) => field === 'redirectUrls' && kind === 'removed' && isMove(key, added.key),
+		);
+		if (removed) for (const change of [added, removed]) left.splice(left.indexOf(change), 1);
+	}
+
+	return left;
 }

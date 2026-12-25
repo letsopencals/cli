@@ -49,3 +49,11 @@ export const redirectsTo =
 	(location: string): Answer =>
 	(_, response) =>
 		response.writeHead(302, { location }).end();
+
+/** Without saying how much there is. */
+export const sendsInChunks =
+	(body: Buffer): Answer =>
+	(_, response) => {
+		response.writeHead(200).write(body);
+		response.end();
+	};

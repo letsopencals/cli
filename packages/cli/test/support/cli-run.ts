@@ -27,7 +27,7 @@ const NODE = process.env.OPENCALS_CLI_NODE ?? process.execPath;
 const GUARD = new URL('./system-guard.mjs', import.meta.url).href;
 const IN_TERMINAL = 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))';
 /** A terminal of a fixed size. It keeps running after Ctrl+C, and then tells how the CLI left it. */
-const IN_SHELL = `trap : INT; stty cols "$1" rows 40; shift; "$@"; code=$?; stty -a > "$TEST_FOLDER/terminal-after.txt"; exit $code`;
+const IN_SHELL = `trap : INT; stty cols "$1" rows "$2"; shift 2; sh -c 'echo $$ > "$TEST_FOLDER/cli.pid"; exec "$@"' sh "$@"; code=$?; stty -a > "$TEST_FOLDER/terminal-after.txt"; exit $code`;
 const WAIT_MS = 10_000;
 
 export type KeychainBehavior =
@@ -42,6 +42,8 @@ export interface RunOptions {
 	hasRealTerminal?: boolean;
 	/** The same, in one that can show everything, this wide. */
 	richColumns?: number;
+	/** And this high. */
+	richRows?: number;
 	hasFastTimers?: boolean;
 	program?: 'opencals' | 'create-app';
 	/** Default: the project folder. */
@@ -73,9 +75,9 @@ export class TestComputer {
 	start(args: string[], options: RunOptions = {}): CliRun {
 		const { keychain = 'works', browser = 'works', platform, hasTerminal = true, hasFastTimers = false } = options;
 		const command = [NODE, options.program === 'create-app' ? CREATE_APP_ENTRY : ENTRY, ...args];
-		const { richColumns } = options;
+		const { richColumns, richRows = 40 } = options;
 		const isInTerminal = options.hasRealTerminal || richColumns !== undefined;
-		const inShell = richColumns === undefined ? [] : ['sh', '-c', IN_SHELL, 'sh', String(richColumns)];
+		const inShell = richColumns === undefined ? [] : ['sh', '-c', IN_SHELL, 'sh', String(richColumns), String(richRows)];
 		const [program = '', ...programArgs] = isInTerminal ? ['python3', '-c', IN_TERMINAL, ...inShell, ...command] : command;
 		const child = spawn(program, programArgs, {
 			cwd: options.folder ?? this.project,

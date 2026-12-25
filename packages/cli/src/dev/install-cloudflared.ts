@@ -49,7 +49,8 @@ async function downloadProgram(build: CloudflaredBuild, output: Output, stop: Ab
 			downloadFromGitHub(build.address, {
 				stop,
 				onProgress(received, total) {
-					if (output.isRich) step.progress(total ? received / total : 0);
+					if (!total) return;
+					if (output.isRich) step.progress(received / total);
 					else quarters(received, total);
 				},
 			}),
@@ -64,11 +65,11 @@ async function downloadProgram(build: CloudflaredBuild, output: Output, stop: Ab
 }
 
 /** One line for each quarter, which also reads well in a log. */
-function quarterProgress(output: Output): (received: number, total: number | undefined) => void {
+function quarterProgress(output: Output): (received: number, total: number) => void {
 	let shown = 0;
 
 	return (received, total) => {
-		const quarters = total ? Math.floor((received / total) * 4) : 0;
+		const quarters = Math.floor((received / total) * 4);
 		if (quarters <= shown) return;
 
 		shown = quarters;

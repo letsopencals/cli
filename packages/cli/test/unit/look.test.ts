@@ -1,3 +1,6 @@
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import xterm from '@xterm/headless';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CliError } from '../../src/core/cli-error';
 import { Output } from '../../src/core/output';
@@ -174,6 +177,42 @@ describe('Output on a terminal', () => {
 		});
 
 		expect(printed[0]).toMatch(/^\r\u001b\[2A\u001b\[J/);
+	});
+
+	it('fits the list to a terminal that becomes lower', async () => {
+		const input = Object.assign(new PassThrough(), { setRawMode: () => undefined }) as unknown as NodeJS.ReadStream;
+		const terminal = new xterm.Terminal({ cols: 80, rows: 20, allowProposedApi: true });
+		const write = (text: string) => terminal.write(text.replaceAll('\n', '\r\n'));
+		const stream = Object.assign(new EventEmitter(), { write, columns: 80, rows: 20 });
+		const look = { isRich: true, hasColor: false, hasOldSigns: false };
+		const choices = Array.from({ length: 24 }, (_, index) => ({ name: `App ${index + 1}`, detail: '' }));
+		const seen = async () => {
+			await new Promise<void>((resolve) => terminal.write('', resolve));
+			const { active } = terminal.buffer;
+
+			return Array.from({ length: active.length }, (_, row) => active.getLine(row)?.translateToString(true).trimEnd());
+		};
+		const chosen = new Output(stream, stream, false, { stdout: look, stderr: look }).choose(input, 'Which app?', choices);
+		input.emit('keypress', undefined, { name: 'down' });
+		expect((await seen()).filter((line) => /App \d/.test(line ?? ''))).toHaveLength(10);
+
+		terminal.resize(80, 8);
+		stream.rows = 8;
+		stream.emit('resize');
+		for (let count = 0; count < 9; count += 1) input.emit('keypress', undefined, { name: 'down' });
+
+		expect((await seen()).slice(-8)).toEqual([
+			'? Which app?',
+			'  App 9',
+			'  App 10',
+			'❯ App 11',
+			'  App 12',
+			'  and 12 more',
+			'',
+			'  ↑↓ to move, Enter to choose, Esc to leave. Type to search',
+		]);
+		input.emit('keypress', '\r', { name: 'return' });
+		expect(await chosen).toBe(10);
 	});
 
 	it('leaves a program only its colors, and none around a secret', () => {

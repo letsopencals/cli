@@ -1,3 +1,4 @@
+import { beforeEnding } from './before-ending';
 import { eraseRows, HIDE_CURSOR, render, SHOW_CURSOR } from './escape';
 import { cutLine, lineWidth, type Span } from './line';
 import type { Look } from './look';
@@ -5,9 +6,9 @@ import type { Look } from './look';
 export interface TerminalStream {
 	write(text: string): unknown;
 	columns?: number;
+	rows?: number;
 }
 
-const ENDING_SIGNALS = ['SIGINT', 'SIGHUP', 'SIGTERM'] as const;
 const DEFAULT_WIDTH = 80;
 const ROOM_FOR_KEYS = 3;
 
@@ -15,6 +16,7 @@ const ROOM_FOR_KEYS = 3;
 export class Screen {
 	private live: readonly Span[][] = [];
 	private drawn: readonly Span[][] = [];
+	private forgetEnding: (() => void) | undefined;
 
 	constructor(
 		private readonly stream: TerminalStream,
@@ -23,6 +25,11 @@ export class Screen {
 
 	get width(): number {
 		return this.stream.columns || DEFAULT_WIDTH;
+	}
+
+	/** Infinity where it isn't known. */
+	get height(): number {
+		return this.stream.rows || Infinity;
 	}
 
 	print(text: string): void {
@@ -50,37 +57,26 @@ export class Screen {
 	}
 
 	/**
-	 * Always one row each, also with the ^C that a terminal adds: only then it is known how many to take away.
+	 * Always one row each, also with the ^C that a terminal adds, and never more than there are: only then it is known how
+	 * many to take away, and all of them can be reached.
 	 */
 	private draw(): string {
-		this.drawn = this.live.map((line) => cutLine(line, this.width - ROOM_FOR_KEYS));
+		this.drawn = this.live.slice(0, this.height).map((line) => cutLine(line, this.width - ROOM_FOR_KEYS));
 
 		return this.drawn.map((line) => render(line, this.look)).join('\n');
 	}
 
 	private watchTheEnd(): void {
-		process.on('exit', this.restore);
+		this.forgetEnding = beforeEnding(() => this.show([]));
 		process.on('SIGTSTP', this.pause);
 		process.on('SIGCONT', this.resume);
-		for (const signal of ENDING_SIGNALS) process.on(signal, this.end);
 	}
 
 	private stopWatching(): void {
-		process.off('exit', this.restore);
+		this.forgetEnding?.();
 		process.off('SIGTSTP', this.pause);
 		process.off('SIGCONT', this.resume);
-		for (const signal of ENDING_SIGNALS) process.off(signal, this.end);
 	}
-
-	private readonly restore = (): void => this.show([]);
-
-	/** Ends the CLI as the signal would have, unless a command has its own way to stop. */
-	private readonly end = (signal: NodeJS.Signals): void => {
-		if (process.listenerCount(signal) > 1) return;
-
-		this.restore();
-		process.kill(process.pid, signal);
-	};
 
 	private readonly pause = (): void => {
 		this.stream.write(this.erase() + SHOW_CURSOR);

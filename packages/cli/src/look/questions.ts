@@ -1,4 +1,5 @@
 import { createInterface, emitKeypressEvents, type Key } from 'node:readline';
+import { beforeEnding } from './before-ending';
 import { eraseRows, render } from './escape';
 import { bold, colored, dim, lineWidth, spansOf, type Line, type Span } from './line';
 import type { Look } from './look';
@@ -6,6 +7,8 @@ import type { Screen } from './screen';
 import { SIGNS } from './signs';
 
 const MOST_ROWS = 10;
+/** The question, how many are left out, and the hint with the blank line above it. */
+const OTHER_ROWS = 4;
 
 export interface QuestionPlace {
 	input: NodeJS.ReadStream;
@@ -22,17 +25,23 @@ export function askLine({ input, stream, screen, look }: QuestionPlace, question
 
 	return new Promise((resolve) => {
 		let answer: string | undefined;
+		const forgetEnding = beforeEnding(() => {
+			input.setRawMode(false);
+			stream.write('\n');
+		});
 		reader.on('line', (line) => {
 			answer = line;
 			reader.close();
 		});
 		reader.on('SIGINT', () => {
+			forgetEnding();
 			reader.removeAllListeners('close');
 			reader.close();
 			stream.write('\n');
 			interrupt();
 		});
 		reader.on('close', () => {
+			forgetEnding();
 			const typed = lineWidth([...spans, { text: answer ?? '' }]);
 			const rows = Math.floor(typed / screen.width) + 1;
 			// After Enter the cursor is one row below.
@@ -56,10 +65,12 @@ export function chooseFrom(
 	choices: readonly Choice[],
 ): Promise<number | undefined> {
 	const list = new ChoiceList(choices);
-	const draw = () => screen.show(list.lines(spansOf(question)));
+	const draw = () => screen.show(list.lines(spansOf(question), screen.height));
 
 	return new Promise((resolve) => {
+		const forgetEnding = beforeEnding(() => input.setRawMode(false));
 		const finish = (then: () => void) => {
+			forgetEnding();
 			input.off('keypress', onKey);
 			stream.off('resize', draw);
 			input.setRawMode(false);
@@ -111,10 +122,14 @@ class ChoiceList {
 		else if (this.hasFilter && text && !ctrl && !meta && /^[^\p{C}]+$/u.test(text)) this.search(this.filter + text);
 	}
 
-	lines(question: Span[]): Span[][] {
+	/** What fits into a terminal of this height. */
+	lines(question: Span[], height: number): Span[][] {
 		const { found } = this;
-		const from = Math.min(Math.max(this.position - MOST_ROWS + 3, 0), Math.max(found.length - MOST_ROWS, 0));
-		const rows = found.slice(from, from + MOST_ROWS).map((index, row): Span[] => {
+		const most = Math.max(Math.min(height - OTHER_ROWS, MOST_ROWS), 1);
+		// Two more stay in sight below the current one, where there is room.
+		const below = Math.min(2, Math.floor((most - 1) / 2));
+		const from = Math.min(Math.max(this.position + below + 1 - most, 0), Math.max(found.length - most, 0));
+		const rows = found.slice(from, from + most).map((index, row): Span[] => {
 			const { name, detail } = this.choices[index] as Choice;
 			const isCurrent = from + row === this.position;
 

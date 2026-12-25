@@ -15,9 +15,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Output } from '../../src/core/output';
 import { cloudflaredBuild, type CloudflaredBuild } from '../../src/dev/cloudflared-release';
 import { installCloudflared } from '../../src/dev/install-cloudflared';
-import { FakeGitHub, redirectsTo, sends, type Answer } from '../support/fake-github';
+import { FakeGitHub, redirectsTo, sends, sendsInChunks, type Answer } from '../support/fake-github';
 import { TestOutput } from '../support/test-output';
 
 const RELEASE = 'https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-test';
@@ -86,6 +87,22 @@ describe('installCloudflared', () => {
 
 		expect(await install(build)).toBe(path);
 		expect(gitHub.asked).toEqual([build.address, STORAGE]);
+	});
+
+	it.each([
+		['with a bar when the size is known', sends(PROGRAM), true],
+		['without one when it is not', sendsInChunks(PROGRAM), false],
+	])('shows a loader in a terminal, %s', async (_, answer, hasBar) => {
+		await answering({ [RELEASE]: answer });
+		const terminal = { write: () => undefined };
+		const look = { isRich: true, hasColor: false, hasOldSigns: false };
+		const rich = new Output(terminal, terminal, false, { stdout: look, stderr: look });
+		const parts: number[] = [];
+		vi.spyOn(rich, 'step').mockImplementation((_words, work) => work({ progress: (part) => void parts.push(part) }));
+		await installCloudflared({ build: PLAIN, folder, output: rich, stop: stop.signal });
+
+		expect(parts.length > 0).toBe(hasBar);
+		expect(parts.every((part) => part > 0)).toBe(true);
 	});
 
 	it.skipIf(process.platform === 'win32')('is for its owner only, and can be run', async () => {

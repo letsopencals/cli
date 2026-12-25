@@ -71,8 +71,8 @@ export async function runUntilStopped(
 		await Promise.race([interrupts.first, programs.failure, failedWork]);
 		wasAsked = true;
 	} finally {
-		const doing = 'Stopping. Press Ctrl+C again to stop right away';
-		const step = wasAsked ? { doing, plain: `${doing}.`, done: 'Stopped' } : { doing };
+		const again = 'Stopping. Press Ctrl+C again to stop right away';
+		const step = wasAsked ? { doing: again, plain: `${again}.`, done: 'Stopped' } : { doing: 'Stopping' };
 		await output.step(step, () => programs.stopAll(interrupts.second));
 		process.off('exit', programs.endNow);
 		interrupts.ignore();
