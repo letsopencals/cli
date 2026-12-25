@@ -1,13 +1,14 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
-import { createServer, type AddressInfo } from 'node:net';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { cloudflaredBuild } from '../../src/dev/cloudflared-release';
 import type { CliRun, RunOptions } from '../support/cli-run';
 import type { FakeApp } from '../support/fake-apps';
+import { freePort } from '../support/free-port';
 import { endAll, isRunning, until, writtenIds } from '../support/processes';
 import { useTestSession } from './session';
 
@@ -537,12 +538,3 @@ describe('opencals app dev', () => {
 		});
 	});
 });
-
-async function freePort(): Promise<number> {
-	const server = createServer().listen(0, '127.0.0.1');
-	await once(server, 'listening');
-	const { port } = server.address() as AddressInfo;
-	await new Promise((resolve) => server.close(resolve));
-
-	return port;
-}

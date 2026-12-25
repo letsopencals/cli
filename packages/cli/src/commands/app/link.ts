@@ -1,6 +1,6 @@
 import { listApps, readDeveloperApp, type DeveloperAppSummary } from '../../api/developer-apps';
 import { readIdentity } from '../../api/developer-session';
-import { CONFIG_OPTION, configFileName, findConfigText } from '../../app-config/config-store';
+import { appCommand, CONFIG_OPTION, configFileName, findConfigText } from '../../app-config/config-store';
 import { inspectConfig } from '../../app-config/parse-config';
 import { openLoginSession, type ApiSession } from '../../apps/api-session';
 import { appJson, findLinkedApp } from '../../apps/linked-app';
@@ -30,11 +30,11 @@ export const link: Command = {
 
 		const text = await findConfigText(fileName);
 		const existing = text === null ? null : { text, inspected: inspectConfig(text, fileName) };
-		const session = await openLoginSession(context, 'opencals app link');
+		const session = await openLoginSession(context, appCommand('link', fileName));
 		const app = clientId
-			? await findLinkedApp(session, clientId)
-			: await readDeveloperApp(session.api, (await chooseApp(session, context)).id);
-		await warnAboutUnsavedSettings(session, app, existing !== null, context.output);
+			? await findLinkedApp(session, clientId, fileName)
+			: await readDeveloperApp(session.api, (await chooseApp(session, context, fileName)).id);
+		await warnAboutUnsavedSettings(session, app, existing && fileName, context.output);
 		const { status } = await replaceConfig(fileName, existing, app, context);
 		const isKept = status === 'kept';
 
@@ -54,11 +54,15 @@ export const link: Command = {
 	},
 };
 
-async function chooseApp({ api }: ApiSession, { output, terminal }: CommandContext): Promise<DeveloperAppSummary> {
+async function chooseApp(
+	{ api }: ApiSession,
+	{ output, terminal }: CommandContext,
+	fileName: string,
+): Promise<DeveloperAppSummary> {
 	const { organization } = await readIdentity(api);
 	const apps = (await listApps(api)).filter(({ clientId }) => clientId);
 	if (apps.length === 0) {
-		throw new CliError('no_apps', `${organization.name} has no apps yet. Run opencals app init to create one.`);
+		throw new CliError('no_apps', `${organization.name} has no apps yet. Run ${appCommand('init', fileName)} to create one.`);
 	}
 
 	output.message(

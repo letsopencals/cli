@@ -14,5 +14,5 @@ export async function readSentConfig(
 	const file = parseConfig(await readConfigText(fileName), fileName);
 	const sent = { schema: FILE_SCHEMA, config: toDeployableConfig(file), pulledVersion: file.pulledVersion };
 
-	return { app: await findLinkedApp(session, file.clientId), sent };
+	return { app: await findLinkedApp(session, file.clientId, fileName), sent };
 }

@@ -1,5 +1,5 @@
 import { listVersions, type AppVersion } from '../../api/developer-apps';
-import { CONFIG_OPTION, configFileName, readConfigText } from '../../app-config/config-store';
+import { appCommand, CONFIG_OPTION, configFileName, readConfigText } from '../../app-config/config-store';
 import { openSession, type ApiSession } from '../../apps/api-session';
 import { appJson, findLinkedApp } from '../../apps/linked-app';
 import { readLinkedClientId } from '../../apps/linked-client-id';
@@ -28,13 +28,13 @@ export const versions: Command = {
 		const limit = readLimit(options);
 		const clientId = readLinkedClientId(await readConfigText(fileName), fileName);
 		const session = await openSession(context);
-		const app = await findLinkedApp(session, clientId);
+		const app = await findLinkedApp(session, clientId, fileName);
 		const { listed, hasMore } = await readVersions(session, app.id, limit);
 
 		return {
 			json: { app: appJson(app), versions: listed, hasMore },
 			lines: [
-				...describeVersions(listed, app.name),
+				...describeVersions(listed, app.name, fileName),
 				...(hasMore ? ['', 'There are older versions. To list more, add --limit <n>.'] : []),
 			],
 		};
@@ -69,7 +69,7 @@ async function readVersions(
 	return { listed: read.slice(0, limit), hasMore: cursor !== null || read.length > limit };
 }
 
-function describeVersions(listed: readonly AppVersion[], appName: string): string[] {
+function describeVersions(listed: readonly AppVersion[], appName: string, fileName: string): string[] {
 	if (listed.length === 0) return [`${appName} has no versions yet. The first change makes one.`];
 	const rows = listed.map((version) => [
 		`${version.isCurrent ? '*' : ' '} ${version.number}`,
@@ -81,7 +81,7 @@ function describeVersions(listed: readonly AppVersion[], appName: string): strin
 	// The newest is the only one that can be live.
 	const note = listed[0]?.isCurrent
 		? '* is live now.'
-		: `None is live now: ${appName} runs settings that no version has, such as the ones opencals app dev left. opencals app deploy makes a version with your file's settings.`;
+		: `None is live now: ${appName} runs settings that no version has, such as the ones app dev left. ${appCommand('deploy', fileName)} makes a version with your file's settings.`;
 
 	return [...columns([['  Version', 'Date (UTC)', 'Who', 'From', 'Message'], ...rows]), '', note];
 }

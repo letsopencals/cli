@@ -3,7 +3,7 @@ import { ApiError } from '../api/api-error';
 import { saveDevConfig, type DeveloperApp } from '../api/developer-apps';
 import { moveAddress } from '../app-config/addresses';
 import { FILE_SCHEMA, type AppConfigFile } from '../app-config/config-file';
-import { readConfigText } from '../app-config/config-store';
+import { appCommand, readConfigText } from '../app-config/config-store';
 import { toDeployableConfig } from '../app-config/convert-config';
 import { parseConfig } from '../app-config/parse-config';
 import { withFileKeys } from '../apps/explain-refusal';
@@ -89,7 +89,10 @@ export class LiveSettings {
 	private assertSameApp({ clientId }: AppConfigFile): void {
 		if (clientId === this.start.file.clientId) return;
 
-		throw new CliError('other_app', 'client_id names another app now. Stop, and run opencals app dev again to work on that one.');
+		throw new CliError(
+			'other_app',
+			`client_id names another app now. Stop, and run ${appCommand('dev', this.start.fileName)} again to work on that one.`,
+		);
 	}
 
 	private explainDevChange({ dev }: AppConfigFile): void {
@@ -97,6 +100,7 @@ export class LiveSettings {
 		if (changed === this.shownDev) return;
 
 		this.shownDev = changed;
-		this.start.output.message('A change under [dev] counts from the next opencals app dev.');
+		const { fileName, output } = this.start;
+		output.message(`A change under [dev] counts from the next ${appCommand('dev', fileName)}.`);
 	}
 }

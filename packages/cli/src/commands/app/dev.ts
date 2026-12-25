@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { AppConfigFile, DevSettings } from '../../app-config/config-file';
 import { invalidConfig } from '../../app-config/config-problems';
-import { CONFIG_OPTION, configFileName, readConfigText } from '../../app-config/config-store';
+import { appCommand, CONFIG_OPTION, configFileName, readConfigText } from '../../app-config/config-store';
 import { parseConfig } from '../../app-config/parse-config';
 import { openLoginSession } from '../../apps/api-session';
 import { appJson, findLinkedApp } from '../../apps/linked-app';
@@ -37,12 +37,12 @@ export const dev: Command = {
 		const ownTunnel = readTunnelOption(textOption(options, 'tunnel-url'));
 		const dashboard = chooseDashboard(server, textOption(options, 'dashboard'), environment);
 
-		const session = await openLoginSession(context, 'opencals app dev');
+		const session = await openLoginSession(context, appCommand('dev', fileName));
 		// Before the first read, so that a save while everything starts isn't missed.
 		const saves = await FileSaves.since(join(folder, fileName));
 		const file = parseConfig(await readConfigText(fileName), fileName);
 		const { command, port } = requireDev(file, fileName);
-		const app = await findLinkedApp(session, file.clientId);
+		const app = await findLinkedApp(session, file.clientId, fileName);
 		await assertPortFree(port);
 		if (!(await confirmCommand({ folder, command }, context, options))) {
 			return { json: { status: 'not_started' }, lines: ['Nothing was started.'] };
@@ -50,7 +50,7 @@ export const dev: Command = {
 		output.message(...(await envFileNotes(folder, file.clientId)));
 
 		let settings: LiveSettings | undefined;
-		const explainEnd = () => endLines(app.name, settings?.pointsAt);
+		const explainEnd = () => endLines(app.name, settings?.pointsAt, fileName);
 
 		try {
 			await runUntilStopped(output, async (programs) => {
@@ -112,8 +112,9 @@ function requireDev({ dev }: AppConfigFile, fileName: string): DevSettings {
 	return dev;
 }
 
-function endLines(name: string, address: string | undefined): string[] {
-	return address
-		? [`${name} still points at ${address} until the next opencals app dev or opencals app deploy. Until then it can't be opened.`]
-		: [];
+function endLines(name: string, address: string | undefined, fileName: string): string[] {
+	if (!address) return [];
+	const [dev, deploy] = [appCommand('dev', fileName), appCommand('deploy', fileName)];
+
+	return [`${name} still points at ${address} until the next ${dev} or ${deploy}. Until then it can't be opened.`];
 }

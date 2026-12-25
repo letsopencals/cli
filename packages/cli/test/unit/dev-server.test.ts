@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startDevServer, type DevServer } from '../../src/dev/dev-server';
 import { assertPortFree, untilPortAnswers } from '../../src/dev/local-port';
 import { runUntilStopped, type RunningPrograms } from '../../src/dev/run-until-stopped';
+import { freePort } from '../support/free-port';
 import { TestOutput } from '../support/test-output';
 
 const LISTEN = `require('node:http').createServer((_, response) => response.end('ok')).listen(Number(process.env.PORT)`;
@@ -19,14 +20,6 @@ async function listen(address: string, port = 0): Promise<Server> {
 }
 
 const portOf = (server: Server) => (server.address() as AddressInfo).port;
-
-async function freePort(): Promise<number> {
-	const server = await listen('127.0.0.1');
-	const port = portOf(server);
-	await new Promise((resolve) => server.close(resolve));
-
-	return port;
-}
 
 describe('startDevServer', () => {
 	const done = new Error('done');
