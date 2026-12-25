@@ -4,3 +4,5 @@ dist/
 *.log
 .DS_Store
 .env*
+# Part of the app template.
+!packages/cli/template/.env.example
