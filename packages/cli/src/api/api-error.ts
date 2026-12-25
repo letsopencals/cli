@@ -18,6 +18,14 @@ export class ApiError extends CliError {
 	}
 }
 
+/**
+ * Whether Opencals said no, so nothing was changed. After any other failure, such as a lost connection, a change may
+ * have been made all the same.
+ */
+export function isRefusal(error: unknown): error is ApiError {
+	return error instanceof ApiError && error.status >= 300 && error.status < 500;
+}
+
 export interface Refusal {
 	status: number;
 	/** The server's own code and message, when it sent them. */

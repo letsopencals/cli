@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { ApiError } from '../../api/api-error';
+import { isRefusal } from '../../api/api-error';
 import { createApp, type CreatedApp } from '../../api/developer-apps';
 import { readIdentity, type Organization } from '../../api/developer-session';
 import { unexpectedAnswer } from '../../api/response-reader';
@@ -177,9 +177,8 @@ async function createTemplateApp(
 
 function explainFailedCreate(error: unknown, handle: string, configFile: string): unknown {
 	if (!(error instanceof CliError)) return error;
-	const isRefused = error instanceof ApiError && error.status >= 300 && error.status < 500;
 
-	if (!isRefused) {
+	if (!isRefusal(error)) {
 		return new CliError(
 			error.code,
 			`${error.message}\nThe app may have been created all the same. Look for ${handle} on your organization's Apps page before you try again.`,
