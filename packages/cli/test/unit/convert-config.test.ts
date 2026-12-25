@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppConfig, AppExtension } from '../../src/app-config/app-config';
-import { resolveAddress, shortenAddress } from '../../src/app-config/addresses';
+import { moveAddress, resolveAddress, shortenAddress } from '../../src/app-config/addresses';
 import { compareConfigs } from '../../src/app-config/compare-configs';
 import { toAppConfig, toConfigFile, toDeployableConfig } from '../../src/app-config/convert-config';
 import { EXTENSION_TARGETS } from '../../src/app-config/extension-rules';
@@ -54,6 +54,18 @@ describe('a file and the configuration it stands for', () => {
 		expect(() => toDeployableConfig({ ...FULL_FILE, url: 'http://localhost:3000' })).toThrow(
 			"compliance_url: Set url to your app's public https address first",
 		);
+	});
+});
+
+describe('an address at another origin', () => {
+	it.each([
+		['https://a.example', ''],
+		['https://a.example/', ''],
+		['http://localhost:3000/dashboard', '/dashboard'],
+		['https://a.example/app/?x=1#top', '/app/?x=1#top'],
+		['https://a.example?x=1', '/?x=1'],
+	])('%s keeps "%s"', (address, rest) => {
+		expect(moveAddress(address, 'https://tunnel.example')).toBe(`https://tunnel.example${rest}`);
 	});
 });
 

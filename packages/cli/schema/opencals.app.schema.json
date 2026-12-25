@@ -141,7 +141,7 @@
 			"description": "What opencals app dev runs. Opencals never gets it.",
 			"type": "object",
 			"additionalProperties": false,
-			"required": ["command", "port"],
+			"required": ["command"],
 			"properties": {
 				"command": {
 					"description": "Starts the dev server.",
@@ -150,7 +150,7 @@
 					"maxLength": 1000
 				},
 				"port": {
-					"description": "Where the dev server listens.",
+					"description": "The one port the dev server can listen on. Without it, opencals app dev picks a free one and gives it to the command as PORT.",
 					"type": "integer",
 					"minimum": 1,
 					"maximum": 65535

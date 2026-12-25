@@ -53,10 +53,6 @@ export class TableReader {
 		return typeof value === 'boolean' ? value : this.report(key, 'must be true or false');
 	}
 
-	requiredNumber(key: string, lowest: number, highest: number): number | undefined {
-		return this.has(key) ? this.number(key, lowest, highest) : this.report(key, 'is missing');
-	}
-
 	optionalNumber(key: string, lowest: number, highest: number): number | null | undefined {
 		return this.has(key) ? this.number(key, lowest, highest) : null;
 	}

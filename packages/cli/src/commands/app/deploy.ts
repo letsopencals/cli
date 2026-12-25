@@ -1,5 +1,5 @@
 import { deployConfig, previewConfig } from '../../api/developer-apps';
-import { CONFIG_OPTION, configFileName } from '../../app-config/config-store';
+import { appCommand, CONFIG_OPTION, configFileName } from '../../app-config/config-store';
 import { openSession } from '../../apps/api-session';
 import { applyChanges } from '../../apps/apply-changes';
 import { CONFIRMATION_OPTIONS, DASHBOARD_EDITS_OPTION } from '../../apps/confirm-changes';
@@ -40,7 +40,7 @@ export const deploy: Command = {
 		const { app, version, comparison } = await applyChanges(
 			{
 				app: linkedApp,
-				commandName: 'opencals app deploy',
+				commandName: appCommand('deploy', fileName),
 				compare: () => previewConfig(session.api, linkedApp.id, sent),
 				// What was shown was agreed to, so only this comparison's removals and dashboard edits are let through.
 				apply: ({ fingerprint, removals, dashboardEdits }) =>

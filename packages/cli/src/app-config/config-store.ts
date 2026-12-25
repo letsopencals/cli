@@ -24,6 +24,13 @@ export function configFileName(config: string | undefined): string {
 	return `opencals.app.${config}.toml`;
 }
 
+/** `opencals app <words>` for the same file, to tell the person what to run. */
+export function appCommand(words: string, fileName: string): string {
+	const [, config] = /^opencals\.app\.(.+)\.toml$/.exec(fileName) ?? [];
+
+	return `opencals app ${words}${config ? ` --config ${config}` : ''}`;
+}
+
 /** Only this folder's file counts: one from a parent folder could belong to another app. */
 export async function readConfigText(fileName: string): Promise<string> {
 	const text = await findConfigText(fileName);
@@ -31,7 +38,7 @@ export async function readConfigText(fileName: string): Promise<string> {
 
 	throw new CliError(
 		'config_not_found',
-		`There is no ${fileName} in this folder. Go to your app's folder, or run opencals app link to link this one to an app.`,
+		`There is no ${fileName} in this folder. Go to your app's folder, or run ${appCommand('link', fileName)} to link this one to an app.`,
 	);
 }
 

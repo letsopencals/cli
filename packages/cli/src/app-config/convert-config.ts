@@ -6,7 +6,7 @@ import { isActionTarget } from './extension-rules';
 
 /**
  * The configuration a file stands for, in the form Opencals stores it: full addresses, sorted modes and permissions.
- * `url` replaces the file's own address, for `app dev`.
+ * `url` replaces the file's own address, for `app dev`; paths are resolved against its origin.
  */
 export function toAppConfig(file: AppConfigFile, url: string | null = file.url): AppConfig {
 	return {

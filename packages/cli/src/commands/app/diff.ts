@@ -1,5 +1,5 @@
 import { previewConfig } from '../../api/developer-apps';
-import { CONFIG_OPTION, configFileName } from '../../app-config/config-store';
+import { appCommand, CONFIG_OPTION, configFileName } from '../../app-config/config-store';
 import { openSession } from '../../apps/api-session';
 import { withFileKeys } from '../../apps/explain-refusal';
 import { appJson } from '../../apps/linked-app';
@@ -33,7 +33,7 @@ export const diff: Command = {
 						'',
 						comparison.blocked.length > 0
 							? 'Nothing was changed.'
-							: 'Nothing was changed. To apply this, run opencals app deploy.',
+							: `Nothing was changed. To apply this, run ${appCommand('deploy', fileName)}.`,
 					]
 				: [`No changes: ${app.name} already has the settings of ${fileName}.`],
 		};

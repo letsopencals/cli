@@ -1,5 +1,5 @@
 import type { AppExtension } from './app-config';
-import { FILE_SCHEMA, type AppConfigFile } from './config-file';
+import { FILE_SCHEMA, type AppConfigFile, type DevSettings } from './config-file';
 import { parseConfig } from './parse-config';
 
 type TomlValue = string | number | boolean | readonly string[];
@@ -31,7 +31,7 @@ export function writeConfig(file: AppConfigFile): string {
 		],
 		['[access]', keyLine('modes', file.accessModes), keyLine('permissions', file.permissions)],
 		...file.extensions.map(extensionLines),
-		...(file.dev ? [['[dev]', keyLine('command', file.dev.command), keyLine('port', file.dev.port)]] : []),
+		...(file.dev ? [devLines(file.dev)] : []),
 	];
 
 	return `${sections.map((lines) => lines.join('\n')).join('\n\n')}\n`;
@@ -57,6 +57,10 @@ function extensionLines({ handle, target, title, path, size }: AppExtension): st
 		keyLine('path', path),
 		...optionalLine('size', size ?? null),
 	];
+}
+
+function devLines({ command, port }: DevSettings): string[] {
+	return ['[dev]', keyLine('command', command), ...(port === null ? [] : [keyLine('port', port)])];
 }
 
 function optionalLine(key: string, value: string | null): string[] {

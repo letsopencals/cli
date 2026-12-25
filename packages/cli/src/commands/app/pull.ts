@@ -18,8 +18,8 @@ export const pull: Command = {
 		if (!inspected.clientId) throw invalidConfig(fileName, inspected.problems);
 
 		const session = await openSession(context);
-		const app = await findLinkedApp(session, inspected.clientId);
-		await warnAboutUnsavedSettings(session, app, true, context.output);
+		const app = await findLinkedApp(session, inspected.clientId, fileName);
+		await warnAboutUnsavedSettings(session, app, fileName, context.output);
 		const { status, changes } = await replaceConfig(fileName, { text, inspected }, app, context);
 		const version = app.currentVersion === null ? '' : `, version ${app.currentVersion}`;
 		const lines = {
