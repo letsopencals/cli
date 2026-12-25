@@ -79,8 +79,8 @@ It never runs npm or git for you. `npm create @opencals/app@latest` does the sam
 For an app you have already, run `opencals app link` in its folder and choose it, or name it with `--client-id`.
 
 After a change in the dashboard, `opencals app pull` brings the file up to date. The file then holds exactly the live
-settings: comments and everything else in it are lost, except `[dev]`. When only the version is new, the rest of the file
-stays as it is. `link` and `pull` show the difference and ask before they replace a file, so a change needs a terminal.
+settings: comments and everything else in it are lost, except `[dev]`. A `[dev]` that can't be read is lost too, and you
+are told so first. When only the version is new, the rest of the file stays as it is. `link` and `pull` show the difference and ask before they replace a file, so a change needs a terminal.
 Without one they exit with 3.
 
 `--config <name>` works with `opencals.app.<name>.toml` instead, for example for a second app that you develop on.
@@ -91,8 +91,8 @@ Without one they exit with 3.
 opencals app dev
 ```
 
-This opens a tunnel to your computer, starts the `command` under `[dev]` and points the app in Opencals at the tunnel. It
-then prints the app's address and a link to install the app on a store. Each time you save the configuration file, it
+This opens a tunnel to your computer, starts the `command` under `[dev]` and points the app in Opencals at the tunnel,
+with the path of your `url`. It then prints the app's address and a link to install the app on a store. Each time you save the configuration file, it
 is applied. A file with a mistake is reported and changes nothing. Changes under `[dev]` count from the next start.
 
 - **Which app:** use one that only your organization's own stores have. Opencals refuses an app that is listed, or that a
