@@ -1,6 +1,15 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +19,10 @@ import type { FakeOpencals } from './fake-opencals';
 
 /** The command under test: the built one, or an installed one that `check:tarballs` names. */
 const ENTRY = process.env.OPENCALS_CLI_ENTRY ?? fileURLToPath(new URL('../../dist/opencals.js', import.meta.url));
+/** What `npm create @opencals/app` runs. */
+const CREATE_APP_ENTRY =
+	process.env.OPENCALS_CREATE_APP_ENTRY ??
+	fileURLToPath(new URL('../../../create-app/bin/create-app.js', import.meta.url));
 const NODE = process.env.OPENCALS_CLI_NODE ?? process.execPath;
 const GUARD = new URL('./system-guard.mjs', import.meta.url).href;
 const WAIT_MS = 10_000;
@@ -23,6 +36,9 @@ export interface RunOptions {
 	platform?: NodeJS.Platform;
 	hasTerminal?: boolean;
 	hasFastTimers?: boolean;
+	program?: 'opencals' | 'create-app';
+	/** Default: the project folder. */
+	folder?: string;
 	environment?: Record<string, string>;
 }
 
@@ -49,8 +65,8 @@ export class TestComputer {
 
 	start(args: string[], options: RunOptions = {}): CliRun {
 		const { keychain = 'works', browser = 'works', platform, hasTerminal = true, hasFastTimers = false } = options;
-		const child = spawn(NODE, [ENTRY, ...args], {
-			cwd: this.project,
+		const child = spawn(NODE, [options.program === 'create-app' ? CREATE_APP_ENTRY : ENTRY, ...args], {
+			cwd: options.folder ?? this.project,
 			// A process group of its own, as in a terminal: Ctrl+C reaches the programs the CLI started too.
 			detached: process.platform !== 'win32',
 			env: {
@@ -92,6 +108,19 @@ export class TestComputer {
 		await run.exitCode;
 
 		return run;
+	}
+
+	write(name: string, text: string): void {
+		writeFileSync(join(this.project, name), text);
+	}
+
+	read(name: string): string {
+		return readFileSync(join(this.project, name), 'utf8');
+	}
+
+	/** Every file and folder in the project folder. */
+	get files(): string[] {
+		return readdirSync(this.project, { recursive: true }).map(String).sort();
 	}
 
 	/** The programs the CLI asked the system to start. */
