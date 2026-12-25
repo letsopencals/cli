@@ -94,6 +94,7 @@ function readRefusal({ status, headers, body }: ApiAnswer): Refusal {
 		code: optionalText(details.code),
 		message: optionalText(details.message),
 		retryAfterSeconds: /^\d{1,6}$/.test(retryAfter) ? Math.max(1, Number(retryAfter)) : undefined,
+		body: details,
 	};
 }
 

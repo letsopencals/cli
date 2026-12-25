@@ -1,6 +1,7 @@
 import { CliError } from '../core/cli-error';
 import { CLI_VERSION } from '../core/version';
 import type { CredentialSource } from '../credentials/credential';
+import type { UnknownRecord } from './response-reader';
 
 /** A request Opencals refused. `status` is the HTTP status. */
 export class ApiError extends CliError {
@@ -10,6 +11,8 @@ export class ApiError extends CliError {
 		readonly status: number,
 		code: string,
 		message: string,
+		/** The whole answer, for what a code comes with. */
+		readonly body: UnknownRecord = {},
 	) {
 		super(code, message);
 	}
@@ -21,12 +24,13 @@ export interface Refusal {
 	code: string | undefined;
 	message: string | undefined;
 	retryAfterSeconds: number | undefined;
+	body: UnknownRecord;
 }
 
 export function toApiError(refusal: Refusal, origin: string, usedCredential: CredentialSource | undefined): ApiError {
 	const code = refusal.code ?? `http_${refusal.status}`;
 
-	return new ApiError(refusal.status, code, describe(refusal, origin, usedCredential));
+	return new ApiError(refusal.status, code, describe(refusal, origin, usedCredential), refusal.body);
 }
 
 function describe(refusal: Refusal, origin: string, usedCredential: CredentialSource | undefined): string {

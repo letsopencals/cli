@@ -23,6 +23,39 @@ export function requireText(value: unknown): string {
 	return value;
 }
 
+export function textOrNull(value: unknown): string | null {
+	return value === null || value === undefined ? null : requireText(value);
+}
+
+export function requireNumber(value: unknown): number {
+	if (typeof value !== 'number') throw unexpectedAnswer();
+
+	return value;
+}
+
+export function numberOrNull(value: unknown): number | null {
+	return value === null || value === undefined ? null : requireNumber(value);
+}
+
+export function requireBoolean(value: unknown): boolean {
+	if (typeof value !== 'boolean') throw unexpectedAnswer();
+
+	return value;
+}
+
+export function requireList<Item>(value: unknown, readItem: (item: unknown) => Item): Item[] {
+	if (!Array.isArray(value)) throw unexpectedAnswer();
+
+	return value.map((item) => readItem(item));
+}
+
+export function requireDate(value: unknown): string {
+	const text = requireText(value);
+	if (Number.isNaN(Date.parse(text))) throw unexpectedAnswer();
+
+	return text;
+}
+
 export function unexpectedAnswer(): CliError {
 	return new CliError(
 		'unexpected_answer',

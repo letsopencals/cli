@@ -1,6 +1,13 @@
 import { isLoginToken } from '../credentials/credential';
 import type { ApiClient } from './api-client';
-import { isRecord, requireRecord, requireText, unexpectedAnswer, type UnknownRecord } from './response-reader';
+import {
+	isRecord,
+	requireDate,
+	requireRecord,
+	requireText,
+	unexpectedAnswer,
+	type UnknownRecord,
+} from './response-reader';
 
 export type Organization = {
 	id: string;
@@ -79,11 +86,4 @@ function readOrganization(value: unknown): Organization {
 	const { id, name } = requireRecord(value);
 
 	return { id: requireText(id), name: requireText(name) };
-}
-
-function requireDate(value: unknown): string {
-	const text = requireText(value);
-	if (Number.isNaN(Date.parse(text))) throw unexpectedAnswer();
-
-	return text;
 }
