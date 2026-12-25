@@ -1,6 +1,6 @@
 import { parseInvocation, wantsJson, type Invocation } from './core/arguments';
 import { CliError, ExitCode, UsageError } from './core/cli-error';
-import type { Command } from './core/command';
+import { textOption, type Command } from './core/command';
 import { commandHelp, commandListHelp } from './core/help';
 import { Output, type CommandResult } from './core/output';
 import { chooseServer } from './core/server';
@@ -17,7 +17,9 @@ export interface CliProcess {
 
 /** Runs one command line and returns the exit code. */
 export async function runCli(process: CliProcess, commands: readonly Command[]): Promise<ExitCode> {
-	const output = new Output(process.stdout, process.stderr, wantsJson(process.args));
+	const { stdout, stderr, environment } = process;
+	const allowsColor = !environment.NO_COLOR && environment.TERM !== 'dumb';
+	const output = new Output(stdout, stderr, wantsJson(process.args), allowsColor);
 
 	try {
 		output.result(await runInvocation(parseInvocation(process.args, commands), process, commands, output));
@@ -32,7 +34,7 @@ export async function runCli(process: CliProcess, commands: readonly Command[]):
 }
 
 async function runInvocation(
-	{ command, words, options }: Invocation,
+	{ command, words, positionals, options }: Invocation,
 	process: CliProcess,
 	commands: readonly Command[],
 	output: Output,
@@ -45,12 +47,13 @@ async function runInvocation(
 
 	return command.run(
 		{
-			server: chooseServer(textOption(options.server), process.environment),
+			server: chooseServer(textOption(options, 'server'), process.environment),
 			environment: process.environment,
 			output,
 			terminal: new Terminal(process.stdin, output, Boolean(isInteractive)),
 		},
 		options,
+		positionals,
 	);
 }
 
@@ -70,10 +73,6 @@ function listCommands(words: readonly string[], commands: readonly Command[], is
 
 function helpResult(lines: readonly string[]): CommandResult {
 	return { json: { help: lines.join('\n') }, lines };
-}
-
-function textOption(value: string | boolean | undefined): string | undefined {
-	return typeof value === 'string' ? value : undefined;
 }
 
 function asCliError(error: unknown): CliError {

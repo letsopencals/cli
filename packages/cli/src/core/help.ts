@@ -1,7 +1,7 @@
 import { SHARED_OPTIONS } from './arguments';
 import { commandName, type Command, type CommandOption } from './command';
 
-const EXIT_CODES = 'Exit codes: 0 done, 1 failed, 2 wrong usage, 3 changes need confirmation';
+const EXIT_CODES = 'Exit codes: 0 done, 1 failed, 2 wrong usage or an invalid file, 3 changes need confirmation';
 
 /** Help for the CLI, or for a group of commands such as `opencals app`. */
 export function commandListHelp(commands: readonly Command[]): string[] {
@@ -20,11 +20,15 @@ export function commandListHelp(commands: readonly Command[]): string[] {
 }
 
 export function commandHelp(command: Command): string[] {
+	const { positionals = [] } = command;
+	const shown = positionals.map(({ name, isOptional }) => (isOptional ? `[${name}]` : `<${name}>`));
+
 	return [
-		`Usage: ${commandName(command)} [options]`,
+		`Usage: ${[commandName(command), ...shown].join(' ')} [options]`,
 		'',
 		command.summary,
 		'',
+		...(positionals.length > 0 ? table(positionals.map(({ name, summary }) => [name, summary])).concat('') : []),
 		'Options:',
 		...optionTable({ ...command.options, ...SHARED_OPTIONS }),
 		'',

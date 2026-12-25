@@ -44,7 +44,7 @@ export function chooseDashboard(server: Server, option: string | undefined, envi
 	}
 	if (!given) {
 		throw new UsageError(
-			`Signing in to ${server.origin} also needs the address of its dashboard. Add --dashboard <address>${
+			`${server.origin} also needs the address of its dashboard. Add --dashboard <address>${
 				server.chosenBy === 'environment' ? ', or set OPENCALS_DASHBOARD' : ''
 			}.`,
 		);

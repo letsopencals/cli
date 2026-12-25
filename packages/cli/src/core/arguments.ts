@@ -15,6 +15,8 @@ export interface Invocation {
 	command: Command | undefined;
 	/** The words given, also when they name no command: `opencals app --help` asks about a group. */
 	words: readonly string[];
+	/** The words after the command's own. */
+	positionals: readonly string[];
 	options: OptionValues;
 }
 
@@ -26,15 +28,29 @@ export function wantsJson(args: readonly string[]): boolean {
 export function parseInvocation(args: readonly string[], commands: readonly Command[]): Invocation {
 	const command = findCommand(args, commands);
 	const { values, positionals } = parse(args, command);
-	const extraWord = command && positionals[command.words.length];
+	if (!command) return { command, words: positionals, positionals: [], options: values };
 
-	if (command && extraWord !== undefined) {
+	const given = positionals.slice(command.words.length);
+	if (!values.help) checkPositionals(command, given);
+
+	return { command, words: positionals, positionals: given, options: values };
+}
+
+function checkPositionals(command: Command, given: readonly string[]): void {
+	const { positionals = [] } = command;
+	const extraWord = given[positionals.length];
+	const missing = positionals.slice(given.length).find(({ isOptional }) => !isOptional);
+
+	if (extraWord !== undefined) {
 		throw new UsageError(
 			`${commandName(command)} doesn't take "${extraWord}". Run ${commandName(command)} --help.`,
 		);
 	}
-
-	return { command, words: positionals, options: values };
+	if (missing) {
+		throw new UsageError(
+			`${commandName(command)} needs <${missing.name}>. Run ${commandName(command)} --help.`,
+		);
+	}
 }
 
 function findCommand(args: readonly string[], commands: readonly Command[]): Command | undefined {

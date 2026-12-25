@@ -19,7 +19,7 @@ export class Terminal {
 	}
 
 	/** The typed line, or nothing when the input ends first. */
-	private async ask(question: string): Promise<string> {
+	async ask(question: string): Promise<string> {
 		// Without readline's own terminal mode, Ctrl+C at the question ends the CLI as it does everywhere else.
 		const reader = createInterface({ input: this.input, terminal: false });
 		this.output.question(question);
