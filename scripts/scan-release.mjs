@@ -1,14 +1,15 @@
 // Looks for secrets and private references in everything a release makes public: the tracked files, the whole
 // history with its authors and messages, and the unpacked tarballs. Prints place and kind, never the text found.
 //   node scripts/scan-release.mjs [--require-terms] [tarball...]    (without tarballs, packs the packages first)
-// RELEASE_DENYLIST_FILE: a file kept outside the repository with more terms, one per line, found in any case.
+// RELEASE_DENYLIST_FILE: a file kept outside the repository with more terms, one per line, found in any case. `#` starts a
+//   comment.
 // --require-terms: fail without that file instead of going on with the built-in list.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DENYLIST } from './release-denylist.mjs';
+import { DENYLIST, PEOPLE_DENYLIST } from './release-denylist.mjs';
 
 const args = process.argv.slice(2);
 const termsRequired = args.includes('--require-terms');
@@ -26,7 +27,7 @@ function privateTerms() {
 		console.log('note: RELEASE_DENYLIST_FILE is not set, so only the built-in list is used');
 		return [];
 	}
-	const terms = readFileSync(file, 'utf8').split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
+	const terms = readFileSync(file, 'utf8').split('\n').map((line) => line.split('#')[0].trim().normalize('NFC')).filter(Boolean);
 	if (terms.length === 0) throw new Error('RELEASE_DENYLIST_FILE holds no terms');
 	return terms.map((term) => ({
 		kind: 'private term',
@@ -34,13 +35,18 @@ function privateTerms() {
 	}));
 }
 
-const rules = [...DENYLIST, ...privateTerms()];
+const terms = privateTerms();
 
-function denylistFindings(place, text) {
-	return text.split('\n').flatMap((line, index) =>
+/** A letter with an accent can be written in two ways: normalized, both match the same term. */
+function denylistFindings(place, text, denylist = DENYLIST) {
+	const rules = [...denylist, ...terms];
+	return text.normalize('NFC').split('\n').flatMap((line, index) =>
 		rules.filter(({ pattern }) => pattern.test(line)).map(({ kind }) => `${place}:${index + 1}  ${kind}`),
 	);
 }
+
+const LOCKFILE_DENYLIST = DENYLIST.filter(({ skipInLockfile }) => !skipInLockfile);
+const denylistFor = (file) => (basename(file) === 'package-lock.json' ? LOCKFILE_DENYLIST : DENYLIST);
 
 function filesUnder(dir) {
 	return readdirSync(dir, { recursive: true }).map(String).filter((file) => lstatSync(join(dir, file)).isFile());
@@ -49,7 +55,7 @@ function filesUnder(dir) {
 function scanFolder(label, dir) {
 	const files = filesUnder(dir);
 	return [
-		...files.flatMap((file) => denylistFindings(`${label} ${file}`, readFileSync(join(dir, file), 'utf8'))),
+		...files.flatMap((file) => denylistFindings(`${label} ${file}`, readFileSync(join(dir, file), 'utf8'), denylistFor(file))),
 		...denylistFindings(`${label} file names`, files.join('\n')),
 		...gitleaks(label, ['dir', dir], dir),
 	];
@@ -57,25 +63,46 @@ function scanFolder(label, dir) {
 
 /** Every version and path of every file, and every commit's and tag's author and message. */
 function scanHistory() {
-	const objects = git(['rev-list', '--objects', '--all', '--no-object-names']);
-	const blobs = execFileSync('git', ['cat-file', '--batch-check=%(objecttype) %(objectname)'], { cwd: root, input: objects, encoding: 'utf8' })
+	if (git(['rev-parse', '--is-shallow-repository']).trim() === 'true') {
+		throw new Error('This clone is shallow. Run `git fetch --unshallow` first, so the whole history is scanned');
+	}
+	const objects = git(['rev-list', '--objects', '--all']);
+	const blobs = execFileSync('git', ['cat-file', '--batch-check=%(objecttype) %(objectname) %(rest)'], { cwd: root, input: objects, encoding: 'utf8', maxBuffer: 1 << 30 })
 		.split('\n')
 		.filter((line) => line.startsWith('blob '))
-		.map((line) => line.slice('blob '.length));
-	const people = git(['log', '--all', '--format=%h %an <%ae> %cn <%ce>%n%B']);
+		.map((line) => /^blob (\S+) ?(.*)$/.exec(line).slice(1));
+	const people = git(['log', '--all', '--format=%h %an <%ae> %cn <%ce>']) + git(['for-each-ref', '--format=%(taggername) %(taggeremail)', 'refs/tags']);
 	const paths = git(['-c', 'log.showRoot=true', 'log', '--all', '-m', '--no-renames', '--name-only', '-z', '--format=']);
-	const refs = git(['for-each-ref', '--format=%(refname) %(taggername) %(taggeremail)%0a%(contents)', 'refs/tags', 'refs/heads']);
+	const refs = git(['for-each-ref', '--format=%(refname)', 'refs/tags', 'refs/heads', 'refs/remotes']);
+	const messages = {
+		commits: git(['log', '--all', '--format=%h%n%B']),
+		tags: git(['for-each-ref', '--format=%(refname)%0a%(contents)', 'refs/tags']),
+	};
 
 	return [
-		...blobs.flatMap((blob) => denylistFindings(`history blob ${blob.slice(0, 12)}`, git(['cat-file', 'blob', blob]))),
+		...blobs.flatMap(([blob, file]) => denylistFindings(`history blob ${blob.slice(0, 12)}`, git(['cat-file', 'blob', blob]), denylistFor(file))),
 		...denylistFindings('history file names', [...new Set(paths.split('\0'))].join('\n')),
-		...denylistFindings('history commits', people),
+		...denylistFindings('history people', people, PEOPLE_DENYLIST),
 		...denylistFindings('history refs', refs),
-		...gitleaks('history', ['git', root, '--log-opts=--all -m'], root),
+		...Object.entries(messages).flatMap(([name, text]) => denylistFindings(`history ${name}`, text)),
+		// `--text`: a .gitattributes file can't pass a text off as binary, which has no patch to read.
+		...gitleaks('history', ['git', root, '--log-opts=--all -m --text'], root),
+		...gitleaks('history', ['dir', writeMessages(messages)], join(work, 'messages')),
 	];
 }
 
-/** Runs gitleaks with its own rules only: no ignore file, config or inline comment in the scanned files counts. */
+/** gitleaks reads patches only, so the messages are scanned as files. */
+function writeMessages(messages) {
+	const folder = join(work, 'messages');
+	mkdirSync(folder);
+	for (const [name, text] of Object.entries(messages)) writeFileSync(join(folder, name), text);
+	return folder;
+}
+
+/**
+ * Runs gitleaks with its own rules only: no config or inline comment in the scanned files counts. It always reads the
+ * ignore file of the folder it scans, so that file is a finding itself.
+ */
 function gitleaks(label, target, base) {
 	const config = join(work, 'gitleaks.toml');
 	const ignore = join(work, 'no-ignore');
@@ -93,10 +120,12 @@ function gitleaks(label, target, base) {
 	if (result.error || result.status !== 0 || !existsSync(report)) {
 		throw new Error(`gitleaks could not run: ${result.error?.message ?? result.stderr}`);
 	}
-	return JSON.parse(readFileSync(report, 'utf8')).map(({ File, StartLine, RuleID, Commit }) => {
+	const ignoreFile = existsSync(join(base, '.gitleaksignore')) ? [`${label} .gitleaksignore:1  gitleaks ignore file`] : [];
+	const secrets = JSON.parse(readFileSync(report, 'utf8')).map(({ File, StartLine, RuleID, Commit }) => {
 		const file = File.startsWith('/') ? relative(base, File) : File;
 		return `${label} ${file}:${StartLine}${Commit ? ` (${Commit.slice(0, 12)})` : ''}  secret: ${RuleID}`;
 	});
+	return [...ignoreFile, ...secrets];
 }
 
 /** A copy of the tracked files as they are on disk. */
