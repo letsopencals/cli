@@ -15,7 +15,15 @@ const FAST_TIMER_FACTOR = 1000;
 const { spawn } = childProcess;
 
 childProcess.spawn = (program, args, options) => {
-	appendFileSync(join(TEST_FOLDER, 'programs.jsonl'), `${JSON.stringify({ program, args, env: options.env })}\n`);
+	try {
+		return spawnInstead(program, args, options);
+	} finally {
+		// Only now: a test that sees the program here may interrupt it, and the interrupt has to find it running.
+		appendFileSync(join(TEST_FOLDER, 'programs.jsonl'), `${JSON.stringify({ program, args, env: options.env })}\n`);
+	}
+};
+
+function spawnInstead(program, args, options) {
 	const { NODE_OPTIONS: _guard, ...env } = options.env;
 	const name = basename(program);
 
@@ -31,7 +39,8 @@ childProcess.spawn = (program, args, options) => {
 	}
 
 	throw new Error(`The tests don't allow the CLI to start ${program}`);
-};
+}
+
 const { existsSync } = fs;
 const isInstalled = { 'secret-tool': TEST_KEYCHAIN !== 'missing', 'xdg-open': TEST_BROWSER !== 'missing' };
 fs.existsSync = (path) => {
