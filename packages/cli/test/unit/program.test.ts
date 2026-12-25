@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -70,6 +70,17 @@ describe('programs', () => {
 		await expect(run(async (programs) => void programs.start(start))).rejects.toMatchObject({
 			code: 'program_not_started',
 			message: expect.stringContaining("The server couldn't be started (ENOENT)."),
+		});
+	});
+
+	it('says the same when the system refuses on the spot', async () => {
+		const file = join(folder, 'a-file');
+		writeFileSync(file, '');
+		const start = { ...script(''), folder: file };
+
+		await expect(run(async (programs) => void programs.start(start))).rejects.toMatchObject({
+			code: 'program_not_started',
+			message: expect.stringMatching(/^The server couldn't be started \(E[A-Z]+\)\.[^]*\nTry something else\.$/),
 		});
 	});
 

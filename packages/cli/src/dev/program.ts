@@ -41,14 +41,19 @@ export class Program {
 	private readonly lastLines: string[] = [];
 
 	constructor(private readonly start: ProgramStart) {
-		this.child = spawn(start.program, start.args ?? [], {
-			...treeOptions(process.platform),
-			cwd: start.folder,
-			env: start.environment,
-			shell: start.isShellCommand ?? false,
-			// Input that stays open and empty: many watchers stop as soon as theirs ends.
-			stdio: 'pipe',
-		});
+		try {
+			this.child = spawn(start.program, start.args ?? [], {
+				...treeOptions(process.platform),
+				cwd: start.folder,
+				env: start.environment,
+				shell: start.isShellCommand ?? false,
+				// Input that stays open and empty: many watchers stop as soon as theirs ends.
+				stdio: 'pipe',
+			});
+		} catch (error) {
+			// Some reasons, such as a file for another kind of computer, are thrown. The others are emitted.
+			throw this.notStarted(error);
+		}
 		this.exited = once(this.child, 'exit') as typeof this.exited;
 		this.ended = this.untilEnded();
 
@@ -103,10 +108,14 @@ export class Program {
 
 			return this.failure('program_ended', `ended with ${signal ?? `exit code ${exitCode}`}`);
 		} catch (error) {
-			const reason = error instanceof Error && 'code' in error ? error.code : error;
-
-			return this.failure('program_not_started', `couldn't be started (${reason})`);
+			return this.notStarted(error);
 		}
+	}
+
+	private notStarted(error: unknown): CliError {
+		const reason = error instanceof Error && 'code' in error ? error.code : error;
+
+		return this.failure('program_not_started', `couldn't be started (${reason})`);
 	}
 
 	private keep(line: string): void {
