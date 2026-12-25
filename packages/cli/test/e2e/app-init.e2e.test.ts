@@ -40,7 +40,7 @@ describe('opencals app init', () => {
 			url: 'http://localhost:3000',
 			complianceUrl: '/api/compliance',
 			permissions: ['appointments.view'],
-			dev: { command: 'npm run dev', port: 3000 },
+			dev: { command: 'npm run dev', port: null },
 		});
 		expect(file.extensions.map(({ handle }) => handle)).toEqual(['appointment-note', 'add-note']);
 		for (const { path } of file.extensions) {

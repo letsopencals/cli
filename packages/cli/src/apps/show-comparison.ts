@@ -1,8 +1,8 @@
 import type { DeveloperApp, AppConfigComparison } from '../api/developer-apps';
 import { fileKeyOf, type AppConfigChange } from '../app-config/app-config';
+import { columns } from '../core/columns';
 import type { JsonValue } from '../core/json';
 import type { Line } from '../core/output';
-import { plainLine } from '../core/plain-text';
 
 /** The changes, and whatever else a comparison has to say. Two files are compared without the rest. */
 type ShownComparison = Pick<AppConfigComparison, 'changes'> & Partial<AppConfigComparison>;
@@ -18,12 +18,15 @@ const ITEM_NAMES: Readonly<Record<string, string>> = {
 	webhooks: 'webhook',
 };
 const LONGEST_VALUE = 80;
-/** A longer subject, such as two addresses, pushes only its own effect to the right. */
-const WIDEST_SUBJECT_COLUMN = 40;
 
-/** `Meeting Notes (14 stores)`: how a comparison's heading names the app. */
-export function describeApp({ name, installCount }: Pick<DeveloperApp, 'name' | 'installCount'>): string {
-	return `${name} (${stores(installCount)})`;
+/** `Meeting Notes (14 stores): changes to version 12`. */
+export function comparisonHeading(
+	{ name, installCount }: Pick<DeveloperApp, 'name' | 'installCount'>,
+	{ fromVersion }: Pick<AppConfigComparison, 'fromVersion'>,
+): string {
+	const target = fromVersion === null ? 'the live settings' : `version ${fromVersion}`;
+
+	return `${name} (${stores(installCount)}): changes to ${target}`;
 }
 
 /** A comparison for people. It reads the same without colors. */
@@ -43,12 +46,14 @@ export function comparisonLines(heading: string, comparison: ShownComparison): L
 		...section('Left as it is:', leftAlone.map((name) => `  ${fileKeyOf(name)}`)),
 		...section(
 			"Opencals doesn't let this through:",
-			blocked.map(({ field, message }) => ({
-				text: `  ${field ? `${fileKeyOf(field)}: ` : ''}${message}`,
-				color: 'red' as const,
-			})),
+			blockedReasons(blocked).map((reason) => ({ text: `  ${reason}`, color: 'red' as const })),
 		),
 	];
+}
+
+/** The rules that stop a configuration, each with the file's key it is about. */
+export function blockedReasons(blocked: AppConfigComparison['blocked']): string[] {
+	return blocked.map(({ field, message }) => (field ? `${fileKeyOf(field)}: ${message}` : message));
 }
 
 function section(title: string, lines: readonly Line[]): Line[] {
@@ -63,15 +68,6 @@ function changeLines(changes: readonly AppConfigChange[]): Line[] {
 
 		return { text: `  ${SIGNS[kind]}${line.slice(1)}`, color: COLORS[kind] };
 	});
-}
-
-/** Rows with their cells below each other, two spaces in. */
-function columns(rows: readonly (readonly string[])[]): string[] {
-	const cells = rows.map((row) => row.map(plainLine));
-	const widthOf = (index: number) =>
-		Math.max(...cells.map((row) => row[index]?.length ?? 0).filter((width) => width <= WIDEST_SUBJECT_COLUMN), 0);
-
-	return cells.map((row) => `  ${row.map((cell, index) => cell.padEnd(widthOf(index))).join('  ')}`.trimEnd());
 }
 
 function describeItem({ field }: AppConfigChange): string {

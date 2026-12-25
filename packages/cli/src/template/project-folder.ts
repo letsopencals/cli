@@ -1,5 +1,6 @@
 import { mkdir, readdir, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { appCommand } from '../app-config/config-store';
 import { CliError } from '../core/cli-error';
 
 /** A new project's folder. It remembers what it wrote, so that undoing never touches anything else. */
@@ -10,7 +11,8 @@ export class ProjectFolder {
 
 	constructor(readonly path: string) {}
 
-	async assertNewOrEmpty(): Promise<void> {
+	/** `configFile` is the one the project will have. */
+	async assertNewOrEmpty(configFile: string): Promise<void> {
 		const entries = await readdir(this.path).catch((error: NodeJS.ErrnoException) => {
 			if (error.code === 'ENOENT') return [];
 
@@ -23,7 +25,7 @@ export class ProjectFolder {
 		if (entries.length > 0) {
 			throw new CliError(
 				'folder_not_empty',
-				`${this.path} isn't empty. Name a new folder: opencals app init <dir>. To link an existing project to an app, run opencals app link in it.`,
+				`${this.path} isn't empty. Name a new folder: ${appCommand('init <dir>', configFile)}. To link an existing project to an app, run ${appCommand('link', configFile)} in it.`,
 			);
 		}
 	}

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { configNotes } from '../../src/app-config/convert-config';
 import { EXTENSION_TARGETS } from '../../src/app-config/extension-rules';
 import { inspectConfig, parseConfig } from '../../src/app-config/parse-config';
+import { writeConfig } from '../../src/app-config/write-config';
 import { CliError } from '../../src/core/cli-error';
 import { FULL_FILE, FULL_TEXT, SMALLEST_TEXT, withLine } from './config-examples';
 
@@ -84,7 +85,7 @@ const BROKEN_FOR_BOTH: [string, string, string][] = [
 	],
 	['an unknown key of an extension', extensions([extension({ colour: 'red' })]), "extensions[0].colour: isn't a key"],
 	['extensions is a table', extensions(['[extensions]']), 'extensions: must be written as [[extensions]]'],
-	['dev without a port', withLine('port', ''), 'dev.port: is missing'],
+	['dev without a command', withLine('command', ''), 'dev.command: is missing'],
 	['dev with a port that is none', withLine('port', 'port = 70000'), 'dev.port: must be a whole number'],
 	['dev with two lines', withLine('command', 'command = "one\\ntwo"'), 'dev.command: must be one line'],
 	['dev is a value', `dev = 1\n${SMALLEST_TEXT}`, 'dev: must be a table'],
@@ -124,6 +125,13 @@ const BROKEN_FOR_THE_CLI: [string, string, string][] = [
 describe('parseConfig', () => {
 	it('reads every key', () => {
 		expect(parseConfig(FULL_TEXT, FILE)).toEqual(FULL_FILE);
+	});
+
+	it('takes [dev] without a port, and writes none', () => {
+		const file = parseConfig(withLine('port', ''), FILE);
+
+		expect(file.dev).toEqual({ command: 'npm run dev', port: null });
+		expect(writeConfig(file)).toMatch(/\[dev\]\ncommand = "npm run dev"\n$/);
 	});
 
 	it('reads a file with only what is needed', () => {
@@ -260,6 +268,7 @@ describe('the schema for editors', () => {
 	it.each([
 		['full', FULL_TEXT],
 		['smallest', SMALLEST_TEXT],
+		['portless', withLine('port', '')],
 		['local', withLine('url', 'url = "http://localhost:3000"')],
 	])('takes the %s file', (_title, text) => {
 		expect(isValid(plain(text))).toBe(true);

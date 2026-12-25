@@ -1,10 +1,10 @@
 import { resolve } from 'node:path';
-import { ApiError } from '../../api/api-error';
+import { isRefusal } from '../../api/api-error';
 import { createApp, type CreatedApp } from '../../api/developer-apps';
 import { readIdentity, type Organization } from '../../api/developer-session';
 import { unexpectedAnswer } from '../../api/response-reader';
 import { DEFAULT_DEV, type AppConfigFile } from '../../app-config/config-file';
-import { CONFIG_OPTION, configFileName } from '../../app-config/config-store';
+import { appCommand, CONFIG_OPTION, configFileName } from '../../app-config/config-store';
 import { toAppConfig, toConfigFile } from '../../app-config/convert-config';
 import { writeConfig } from '../../app-config/write-config';
 import { openLoginSession, type ApiSession } from '../../apps/api-session';
@@ -88,12 +88,12 @@ export const init: Command = {
 			throw new UsageError('A new app needs a name. Add --name <name>.');
 		}
 
-		const session = await openLoginSession(context, 'opencals app init');
+		const session = await openLoginSession(context, appCommand('init', configFile));
 		const { organization } = await readIdentity(session.api);
 		const name = readName(textOption(options, 'name') ?? (await terminal.ask('Name of the app:')));
 		const handle = readHandle(options, name);
 		const folder = new ProjectFolder(resolve(dir ?? handle));
-		await folder.assertNewOrEmpty();
+		await folder.assertNewOrEmpty(configFile);
 		const project = { name, handle, dir: dir ?? handle, folder, configFile, organization, dashboardOrigin };
 
 		output.message(`Creating ${name} (${handle}) in ${organization.name}.`);
@@ -177,9 +177,8 @@ async function createTemplateApp(
 
 function explainFailedCreate(error: unknown, handle: string, configFile: string): unknown {
 	if (!(error instanceof CliError)) return error;
-	const isRefused = error instanceof ApiError && error.status >= 300 && error.status < 500;
 
-	if (!isRefused) {
+	if (!isRefusal(error)) {
 		return new CliError(
 			error.code,
 			`${error.message}\nThe app may have been created all the same. Look for ${handle} on your organization's Apps page before you try again.`,
@@ -206,7 +205,7 @@ async function writeSettings(
 	await folder.write(configFile, writeConfig({ ...file, complianceUrl: COMPLIANCE_PATH }));
 }
 
-function appLeftBehind({ handle, folder }: NewProject, { app }: CreatedApp, error: unknown): CliError {
+function appLeftBehind({ handle, folder, configFile }: NewProject, { app }: CreatedApp, error: unknown): CliError {
 	const reason = error instanceof Error ? error.message : String(error);
 
 	return new CliError(
@@ -214,7 +213,7 @@ function appLeftBehind({ handle, folder }: NewProject, { app }: CreatedApp, erro
 		[
 			`The app ${handle} was created, but its settings couldn't be written: ${reason}`,
 			`The project is in ${folder.path}. To finish it, run this there:`,
-			`  opencals app link --client-id ${app.clientId}`,
+			`  ${appCommand(`link --client-id ${app.clientId}`, configFile)}`,
 			`Then make a new client secret and a new webhook secret on the app's page in the dashboard, and put them in ${ENV_FILE}. .env.example describes each setting.`,
 		].join('\n'),
 	);
@@ -241,7 +240,7 @@ function resultOf(
 			'Next:',
 			...(folder.path === process.cwd() ? [] : [`  cd ${/\s/.test(dir) ? `"${dir}"` : dir}`]),
 			'  npm install',
-			'  opencals app dev',
+			`  ${appCommand('dev', configFile)}`,
 		],
 	};
 }

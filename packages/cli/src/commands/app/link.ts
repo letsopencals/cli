@@ -1,10 +1,11 @@
 import { listApps, readDeveloperApp, type DeveloperAppSummary } from '../../api/developer-apps';
 import { readIdentity } from '../../api/developer-session';
-import { CONFIG_OPTION, configFileName, findConfigText } from '../../app-config/config-store';
+import { appCommand, CONFIG_OPTION, configFileName, findConfigText } from '../../app-config/config-store';
 import { inspectConfig } from '../../app-config/parse-config';
 import { openLoginSession, type ApiSession } from '../../apps/api-session';
-import { findLinkedApp } from '../../apps/linked-app';
+import { appJson, findLinkedApp } from '../../apps/linked-app';
 import { replaceConfig } from '../../apps/replace-config';
+import { warnAboutUnsavedSettings } from '../../apps/unsaved-settings';
 import { CliError, UsageError } from '../../core/cli-error';
 import { textOption, type Command, type CommandContext } from '../../core/command';
 import { table } from '../../core/help';
@@ -29,17 +30,18 @@ export const link: Command = {
 
 		const text = await findConfigText(fileName);
 		const existing = text === null ? null : { text, inspected: inspectConfig(text, fileName) };
-		const session = await openLoginSession(context, 'opencals app link');
+		const session = await openLoginSession(context, appCommand('link', fileName));
 		const app = clientId
-			? await findLinkedApp(session, clientId)
-			: await readDeveloperApp(session.api, (await chooseApp(session, context)).id);
+			? await findLinkedApp(session, clientId, fileName)
+			: await readDeveloperApp(session.api, (await chooseApp(session, context, fileName)).id);
+		await warnAboutUnsavedSettings(session, app, existing && fileName, context.output);
 		const { status } = await replaceConfig(fileName, existing, app, context);
 		const isKept = status === 'kept';
 
 		return {
 			json: {
 				status: isKept ? 'kept' : 'linked',
-				app: { id: app.id, name: app.name, handle: app.handle, clientId: app.clientId },
+				app: appJson(app),
 				configFile: fileName,
 			},
 			lines: isKept
@@ -52,11 +54,15 @@ export const link: Command = {
 	},
 };
 
-async function chooseApp({ api }: ApiSession, { output, terminal }: CommandContext): Promise<DeveloperAppSummary> {
+async function chooseApp(
+	{ api }: ApiSession,
+	{ output, terminal }: CommandContext,
+	fileName: string,
+): Promise<DeveloperAppSummary> {
 	const { organization } = await readIdentity(api);
 	const apps = (await listApps(api)).filter(({ clientId }) => clientId);
 	if (apps.length === 0) {
-		throw new CliError('no_apps', `${organization.name} has no apps yet. Run opencals app init to create one.`);
+		throw new CliError('no_apps', `${organization.name} has no apps yet. Run ${appCommand('init', fileName)} to create one.`);
 	}
 
 	output.message(

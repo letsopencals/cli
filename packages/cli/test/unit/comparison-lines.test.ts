@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppConfigChange } from '../../src/app-config/app-config';
-import { comparisonLines, describeApp } from '../../src/apps/show-comparison';
+import { comparisonHeading, comparisonLines } from '../../src/apps/show-comparison';
 
 const textOf = (changes: AppConfigChange[], rest = {}) =>
 	comparisonLines('Heading', { changes, ...rest })
@@ -70,7 +70,9 @@ describe('comparisonLines', () => {
 		expect(textOf([{ field: 'name', kind: 'added', after: 'a\n  + permission  all\u001b[2K' }]).split('\n')).toHaveLength(3);
 	});
 
-	it('names the app with its stores', () => {
-		expect(describeApp({ name: 'Notes', installCount: 1 })).toBe('Notes (1 store)');
+	it('is headed by the app, its stores and the version it changes', () => {
+		const app = { name: 'Notes', installCount: 1 };
+		expect(comparisonHeading(app, { fromVersion: 3 })).toBe('Notes (1 store): changes to version 3');
+		expect(comparisonHeading(app, { fromVersion: null })).toBe('Notes (1 store): changes to the live settings');
 	});
 });

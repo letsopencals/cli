@@ -137,9 +137,10 @@ export async function saveDevConfig(
 	api: ApiClient,
 	appId: string,
 	{ schema, config }: SentConfig,
+	stop?: AbortSignal,
 ): Promise<{ fingerprint: string; comparison: AppConfigComparison }> {
 	const path = appPath(appId, '/dev-config');
-	const answer = requireRecord(await api.send({ method: 'PUT', path, body: { schema, config } }));
+	const answer = requireRecord(await api.send({ method: 'PUT', path, body: { schema, config }, stop }));
 
 	return { fingerprint: requireText(answer.fingerprint), comparison: readComparison(answer.comparison) };
 }

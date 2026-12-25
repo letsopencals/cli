@@ -25,6 +25,7 @@ const CREATE_APP_ENTRY =
 	fileURLToPath(new URL('../../../create-app/bin/create-app.js', import.meta.url));
 const NODE = process.env.OPENCALS_CLI_NODE ?? process.execPath;
 const GUARD = new URL('./system-guard.mjs', import.meta.url).href;
+const IN_TERMINAL = 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))';
 const WAIT_MS = 10_000;
 
 export type KeychainBehavior =
@@ -35,6 +36,8 @@ export interface RunOptions {
 	browser?: 'works' | 'fails' | 'missing';
 	platform?: NodeJS.Platform;
 	hasTerminal?: boolean;
+	/** Runs in a pseudo-terminal, through Python: everything it shows is then in `stdout`. */
+	hasRealTerminal?: boolean;
 	hasFastTimers?: boolean;
 	program?: 'opencals' | 'create-app';
 	/** Default: the project folder. */
@@ -65,7 +68,9 @@ export class TestComputer {
 
 	start(args: string[], options: RunOptions = {}): CliRun {
 		const { keychain = 'works', browser = 'works', platform, hasTerminal = true, hasFastTimers = false } = options;
-		const child = spawn(NODE, [options.program === 'create-app' ? CREATE_APP_ENTRY : ENTRY, ...args], {
+		const command = [NODE, options.program === 'create-app' ? CREATE_APP_ENTRY : ENTRY, ...args];
+		const [program = '', ...programArgs] = options.hasRealTerminal ? ['python3', '-c', IN_TERMINAL, ...command] : command;
+		const child = spawn(program, programArgs, {
 			cwd: options.folder ?? this.project,
 			// A process group of its own, as in a terminal: Ctrl+C reaches the programs the CLI started too.
 			detached: process.platform !== 'win32',
@@ -81,7 +86,7 @@ export class TestComputer {
 				TEST_KEYCHAIN: keychain,
 				TEST_BROWSER: browser,
 				...(platform && { TEST_PLATFORM: platform }),
-				...(hasTerminal && { TEST_TERMINAL: '1' }),
+				...(hasTerminal && !options.hasRealTerminal && { TEST_TERMINAL: '1' }),
 				...(hasFastTimers && { TEST_FAST_TIMERS: '1' }),
 				OPENCALS_SERVER: this.opencals.origin,
 				OPENCALS_DASHBOARD: 'https://dashboard.example.com',
@@ -180,6 +185,11 @@ export class CliRun {
 		this.child.stdin?.write(`${line}\n`);
 	}
 
+	/** Ctrl+C, for a run in a real terminal. */
+	pressCtrlC(): void {
+		this.child.stdin?.write('\x03');
+	}
+
 	endInput(): void {
 		this.child.stdin?.end();
 	}
@@ -192,7 +202,7 @@ export class CliRun {
 	async waitFor(pattern: RegExp): Promise<RegExpExecArray> {
 		const giveUpAt = Date.now() + WAIT_MS;
 		while (Date.now() < giveUpAt) {
-			const match = pattern.exec(this.stderr);
+			const match = pattern.exec(this.stderr) ?? pattern.exec(this.stdout);
 			if (match) return match;
 			await new Promise((resolve) => setTimeout(resolve, 10));
 		}

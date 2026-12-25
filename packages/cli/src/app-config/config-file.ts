@@ -6,10 +6,11 @@ export const FILE_SCHEMA = 1;
 /** What `opencals app dev` runs. Opencals never gets it. */
 export type DevSettings = {
 	command: string;
-	port: number;
+	/** Null when `app dev` picks a free one each time. */
+	port: number | null;
 };
 
-export const DEFAULT_DEV: DevSettings = { command: 'npm run dev', port: 3000 };
+export const DEFAULT_DEV: DevSettings = { command: 'npm run dev', port: null };
 
 /** The content of a configuration file that follows every rule. Addresses are as written: full, or a path. */
 export interface AppConfigFile {
