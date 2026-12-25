@@ -24,6 +24,14 @@ export function shortenAddress(address: string, url: string | null): string {
 	return address.startsWith(`${origin}/`) && !pathProblem(path) ? path : address;
 }
 
+/** The same page of the app at another origin, such as a tunnel's. */
+export function moveAddress(address: string, origin: string): string {
+	const { pathname, search, hash } = new URL(address);
+	const rest = pathname + search + hash;
+
+	return rest === '/' ? origin : origin + rest;
+}
+
 /** An http address on the developer's own computer. */
 export function isLocalAddress(address: string): boolean {
 	if (!URL.canParse(address)) return false;

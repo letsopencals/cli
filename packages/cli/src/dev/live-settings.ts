@@ -1,6 +1,7 @@
 import type { ApiClient } from '../api/api-client';
 import { ApiError } from '../api/api-error';
 import { saveDevConfig, type DeveloperApp } from '../api/developer-apps';
+import { moveAddress } from '../app-config/addresses';
 import { FILE_SCHEMA, type AppConfigFile } from '../app-config/config-file';
 import { readConfigText } from '../app-config/config-store';
 import { toDeployableConfig } from '../app-config/convert-config';
@@ -22,31 +23,32 @@ export interface LiveSettingsStart {
 	stop: AbortSignal;
 }
 
-/** Keeps an app's live settings equal to its file, with the address of this run instead of the file's `url`. */
+/** Keeps an app's live settings equal to its file, with the origin of this run in the file's `url`. */
 export class LiveSettings {
 	/** Undefined while it isn't known what the app has. */
 	private applied: string | undefined;
 	private shownDev: string;
-	private hasReached = false;
+	private address: string | undefined;
 
 	constructor(private readonly start: LiveSettingsStart) {
 		this.shownDev = JSON.stringify(start.file.dev);
 	}
 
-	/** Whether the app may have this run's address now. An answer that got lost counts too. */
-	get mayPointHere(): boolean {
-		return this.hasReached;
+	/** The address of this run that the app has now, if any. An answer that got lost counts too. */
+	get pointsAt(): string | undefined {
+		return this.address;
 	}
 
 	async apply(file: AppConfigFile): Promise<'applied' | 'unchanged'> {
 		const { api, app, fileName, origin, output, stop } = this.start;
-		const config = toDeployableConfig(file, origin);
+		const address = file.url ? moveAddress(file.url, origin) : origin;
+		const config = toDeployableConfig(file, address);
 		const wanted = JSON.stringify(config);
 		if (wanted === this.applied) return 'unchanged';
 
-		const hadReached = this.hasReached;
+		const addressBefore = this.address;
 		this.applied = undefined;
-		this.hasReached = true;
+		this.address = address;
 		try {
 			const { comparison } = await saveDevConfig(api, app.id, { schema: FILE_SCHEMA, config }, stop);
 			stop.throwIfAborted();
@@ -60,7 +62,7 @@ export class LiveSettings {
 
 			return 'applied';
 		} catch (error) {
-			if (error instanceof ApiError && error.status < 500) this.hasReached = hadReached;
+			if (error instanceof ApiError && error.status < 500) this.address = addressBefore;
 
 			throw withFileKeys(error, fileName);
 		}

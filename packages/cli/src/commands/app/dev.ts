@@ -50,19 +50,18 @@ export const dev: Command = {
 		output.message(...(await envFileNotes(folder, file.clientId)));
 
 		let settings: LiveSettings | undefined;
-		let origin: string | undefined;
-		const explainEnd = () => endLines(app.name, settings?.mayPointHere ? origin : undefined);
+		const explainEnd = () => endLines(app.name, settings?.pointsAt);
 
 		try {
 			await runUntilStopped(output, async (programs) => {
 				const address = await openPublicAddress(programs, { ownTunnel, port, environment, output });
-				origin = address.origin;
+				const { origin } = address;
 				const devServer = startDevServer(programs, {
 					command,
 					port,
 					folder,
 					settings: {
-						APP_BASE_URL: address.origin,
+						APP_BASE_URL: origin,
 						OPENCALS_CLIENT_ID: file.clientId,
 						OPENCALS_API_URL: server.origin,
 						OPENCALS_DASHBOARD_URL: dashboard,
@@ -76,7 +75,7 @@ export const dev: Command = {
 				settings = new LiveSettings({ api, app, fileName, file, origin, output, stop: programs.stop });
 				await settings.apply(file);
 				output.message(
-					`${app.name} runs at ${address.origin}`,
+					`${app.name} runs at ${settings.pointsAt}`,
 					...(app.handle ? [`Install it on a store: ${dashboard}/oauth/install/${encodeURIComponent(app.handle)}`] : []),
 					`${fileName} is applied each time you save it. Press Ctrl+C to stop.`,
 				);
@@ -93,7 +92,7 @@ export const dev: Command = {
 				status: 'stopped',
 				app: appJson(app),
 				configFile: fileName,
-				pointsAt: settings?.mayPointHere ? (origin ?? null) : null,
+				pointsAt: settings?.pointsAt ?? null,
 			},
 			lines: ['Stopped.', ...explainEnd()],
 		};
@@ -113,8 +112,8 @@ function requireDev({ dev }: AppConfigFile, fileName: string): DevSettings {
 	return dev;
 }
 
-function endLines(name: string, origin: string | undefined): string[] {
-	return origin
-		? [`${name} still points at ${origin} until the next opencals app dev or opencals app deploy. Until then it can't be opened.`]
+function endLines(name: string, address: string | undefined): string[] {
+	return address
+		? [`${name} still points at ${address} until the next opencals app dev or opencals app deploy. Until then it can't be opened.`]
 		: [];
 }

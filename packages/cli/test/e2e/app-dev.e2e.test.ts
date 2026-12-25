@@ -123,6 +123,22 @@ describe('opencals app dev', () => {
 		for (const secret of session.opencals.secrets) expect(JSON.stringify(given)).not.toContain(secret);
 	});
 
+	it.skipIf(isWindows)('keeps the path of url, and only the origin for the paths and the dev server', async () => {
+		edit('url = "https://my-app.example.com"', 'url = "https://my-app.example.com/dashboard?tab=notes"');
+		const started = await startAndAgree(['--json']);
+		await stop(started);
+
+		expect(devConfigs()[0]?.config).toMatchObject({
+			appUrl: `${TUNNEL}/dashboard?tab=notes`,
+			redirectUrls: [`${TUNNEL}/auth/callback`],
+			complianceUrl: `${TUNNEL}/api/compliance`,
+		});
+		const given = readFileSync(join(session.computer.folder, 'server-environment.json'), 'utf8');
+		expect(JSON.parse(given)).toMatchObject({ APP_BASE_URL: TUNNEL });
+		expect(started.stderr).toContain(`Meeting Notes runs at ${TUNNEL}/dashboard?tab=notes\n`);
+		expect(started.json).toMatchObject({ pointsAt: `${TUNNEL}/dashboard?tab=notes` });
+	});
+
 	it.skipIf(isWindows)('answers as JSON when it is stopped', async () => {
 		const started = start(['--json', '--no-input'], { hasTerminal: false });
 		await started.waitFor(/Press Ctrl\+C to stop/);
