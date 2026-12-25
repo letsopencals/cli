@@ -21,6 +21,10 @@ Needs Node 20 or later. It has one dependency, which reads TOML and has none its
 | `opencals app link` | Links this folder to an app you have, and writes its settings into the configuration file |
 | `opencals app pull` | Writes the app's live settings into the configuration file |
 | `opencals app validate` | Checks the configuration file, without signing in |
+| `opencals app diff` | Shows what a deploy would change |
+| `opencals app deploy` | Shows the changes, asks, and applies the configuration file to the app |
+| `opencals app versions` | Lists the versions of the app's configuration |
+| `opencals app rollback <number>` | Goes back to an earlier version, by making a new one like it |
 
 Every command takes these options:
 
@@ -146,11 +150,89 @@ with Even Better TOML, put this on the first line:
 #:schema https://unpkg.com/@opencals/cli/schema/opencals.app.schema.json
 ```
 
+### Deploying
+
+`opencals app deploy` compares the file with the live app, shows what would change and what it means for the stores that
+have the app, and asks. A removal has to be confirmed by typing the app's handle. Every deploy makes a new version;
+`--message` says why.
+
+```
+Meeting Notes (14 stores): changes to version 12
+
+  ~ url         https://old.example.com → https://app.example.com
+  + permission  orders.view     14 stores must approve it before the app gets it
+  - permission  customers.view  removed from 14 stores now
+
+This removes 1 thing. Type the app's handle, meeting-notes, to continue:
+```
+
+These options answer in advance. Without a terminal, `deploy` exits with 3 and names the ones it misses:
+
+| Option | What it allows |
+|---|---|
+| `--allow-updates` | Settings that are added or changed |
+| `--allow-deletes` | The same, and settings that are removed |
+| `--overwrite-dashboard-edits` | Undoing what was changed in the dashboard, or by a rollback, since the last deploy or pull |
+
+Exactly what was shown is applied. When the app changes in between, `deploy` shows the new changes and asks again, or
+stops without a terminal. When a change isn't confirmed, or a rule of Opencals blocks it, it exits with 1. If the
+connection is lost, run it again: it only applies what is still missing.
+
+`opencals app diff` only shows the changes, and exits with 0 also when there are some. With `--json`, `status` is
+`changes` or `no_changes`.
+
+### Going back
+
+`opencals app versions` lists the last 20 versions, or as many as `--limit` says. "found live" marks settings that no
+version had, such as the ones `opencals app dev` leaves. `opencals app rollback 12` shows what going back changes, asks
+like `deploy`, and makes a new version like version 12. Permissions that come back wait for each store's approval again;
+`--keep-permissions` leaves them as they are now.
+
+The file still has the newer settings after a rollback, so run `opencals app pull`. Until then the next deploy stops
+rather than bring them back. A rollback changes the app's settings, not your code.
+
 ## In CI
 
 Create a deploy token on the app's page in the dashboard and set it as `OPENCALS_DEPLOY_TOKEN`, from your CI's secrets.
+It works for its one app: `diff`, `deploy`, `versions` and `pull`. `init`, `link` and `rollback` need a login.
 It is read from the environment only, and is used instead of a saved login when both are there. `opencals logout` never
 ends it; remove it in the dashboard.
+
+For GitHub Actions, with the token as a secret of an environment that only the main branch may use:
+
+```yaml
+name: Deploy the app's settings
+
+on:
+  push:
+    branches: [main]
+    paths: [opencals.app.toml]
+
+permissions:
+  contents: read
+
+concurrency: opencals-app
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npx --yes @opencals/cli@0.1.0 app deploy --allow-updates
+        env:
+          OPENCALS_DEPLOY_TOKEN: ${{ secrets.OPENCALS_DEPLOY_TOKEN }}
+```
+
+Deploy from the main branch only. Never run a deploy on pull requests from forks, and never give them the token: whoever
+opens one decides what runs. `opencals app validate` needs no token, so it is safe to run there.
+
+With only `--allow-updates`, a removal or a change made in the dashboard stops the job with exit code 3. Look at it, and
+deploy it from your own terminal. The version records the commit that GitHub, GitLab, Bitbucket, CircleCI or Vercel says it
+runs for.
 
 ## Where logins are kept
 
