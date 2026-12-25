@@ -3,8 +3,9 @@ import { readIdentity } from '../../api/developer-session';
 import { CONFIG_OPTION, configFileName, findConfigText } from '../../app-config/config-store';
 import { inspectConfig } from '../../app-config/parse-config';
 import { openLoginSession, type ApiSession } from '../../apps/api-session';
-import { findLinkedApp } from '../../apps/linked-app';
+import { appJson, findLinkedApp } from '../../apps/linked-app';
 import { replaceConfig } from '../../apps/replace-config';
+import { warnAboutUnsavedSettings } from '../../apps/unsaved-settings';
 import { CliError, UsageError } from '../../core/cli-error';
 import { textOption, type Command, type CommandContext } from '../../core/command';
 import { table } from '../../core/help';
@@ -33,13 +34,14 @@ export const link: Command = {
 		const app = clientId
 			? await findLinkedApp(session, clientId)
 			: await readDeveloperApp(session.api, (await chooseApp(session, context)).id);
+		await warnAboutUnsavedSettings(session, app, existing !== null, context.output);
 		const { status } = await replaceConfig(fileName, existing, app, context);
 		const isKept = status === 'kept';
 
 		return {
 			json: {
 				status: isKept ? 'kept' : 'linked',
-				app: { id: app.id, name: app.name, handle: app.handle, clientId: app.clientId },
+				app: appJson(app),
 				configFile: fileName,
 			},
 			lines: isKept

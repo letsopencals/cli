@@ -1,11 +1,17 @@
 import { listApps, readDeveloperApp, type DeveloperApp } from '../api/developer-apps';
 import { readIdentity } from '../api/developer-session';
 import { CliError } from '../core/cli-error';
+import type { JsonObject } from '../core/json';
 import type { ApiSession } from './api-session';
 
 /** The app a configuration file names by its client id, as it is now. */
 export async function findLinkedApp(session: ApiSession, clientId: string): Promise<DeveloperApp> {
 	return session.source === 'environment' ? findTokenApp(session, clientId) : findOrganizationApp(session, clientId);
+}
+
+/** How `--json` names an app. */
+export function appJson({ id, name, handle, clientId }: DeveloperApp): JsonObject {
+	return { id, name, handle, clientId };
 }
 
 async function findOrganizationApp({ api }: ApiSession, clientId: string): Promise<DeveloperApp> {

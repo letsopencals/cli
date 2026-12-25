@@ -2,8 +2,9 @@ import { CONFIG_OPTION, configFileName, readConfigText } from '../../app-config/
 import { invalidConfig } from '../../app-config/config-problems';
 import { inspectConfig } from '../../app-config/parse-config';
 import { openSession } from '../../apps/api-session';
-import { findLinkedApp } from '../../apps/linked-app';
+import { appJson, findLinkedApp } from '../../apps/linked-app';
 import { replaceConfig } from '../../apps/replace-config';
+import { warnAboutUnsavedSettings } from '../../apps/unsaved-settings';
 import { textOption, type Command } from '../../core/command';
 
 export const pull: Command = {
@@ -16,7 +17,9 @@ export const pull: Command = {
 		const inspected = inspectConfig(text, fileName);
 		if (!inspected.clientId) throw invalidConfig(fileName, inspected.problems);
 
-		const app = await findLinkedApp(await openSession(context), inspected.clientId);
+		const session = await openSession(context);
+		const app = await findLinkedApp(session, inspected.clientId);
+		await warnAboutUnsavedSettings(session, app, true, context.output);
 		const { status, changes } = await replaceConfig(fileName, { text, inspected }, app, context);
 		const version = app.currentVersion === null ? '' : `, version ${app.currentVersion}`;
 		const lines = {
@@ -28,7 +31,7 @@ export const pull: Command = {
 		return {
 			json: {
 				status,
-				app: { id: app.id, name: app.name, handle: app.handle, clientId: app.clientId },
+				app: appJson(app),
 				configFile: fileName,
 				version: app.currentVersion,
 				changes,
