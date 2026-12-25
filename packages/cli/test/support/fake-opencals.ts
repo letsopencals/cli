@@ -45,6 +45,8 @@ export class FakeOpencals {
 	readonly apps = new FakeApps((secret) => this.secret(secret));
 
 	private readonly codes = new Map<string, Login & { challenge: string }>();
+	private readonly lostAnswers = new Set<string>();
+	private readonly plannedActions = new Map<string, () => void>();
 	private readonly plannedAnswers = new Map<string, Answer[]>();
 
 	private constructor(
@@ -58,7 +60,9 @@ export class FakeOpencals {
 		await once(server, 'listening');
 		const fake = new FakeOpencals(server, `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
 		server.on('request', async (request, response) => {
-			const answer = fake.answer(await fake.record(request));
+			const seen = await fake.record(request);
+			const answer = fake.answer(seen);
+			if (fake.lostAnswers.delete(`${seen.method} ${seen.path}`)) return response.destroy();
 			if (answer.hangs) return;
 			response.writeHead(answer.status, { 'content-type': 'application/json', ...answer.headers });
 			response.end(answer.body === undefined ? undefined : JSON.stringify(answer.body));
@@ -106,6 +110,16 @@ export class FakeOpencals {
 		this.plannedAnswers.set(route, [...(this.plannedAnswers.get(route) ?? []), answer]);
 	}
 
+	/** Does the next request to `route`, and closes the connection instead of answering. */
+	loseAnswerTo(route: string): void {
+		this.lostAnswers.add(route);
+	}
+
+	/** Runs just before the next request to `route` is handled. */
+	before(route: string, action: () => void): void {
+		this.plannedActions.set(route, action);
+	}
+
 	requestsTo(route: string): SeenRequest[] {
 		return this.requests.filter(({ method, path }) => `${method} ${path}` === route);
 	}
@@ -129,6 +143,8 @@ export class FakeOpencals {
 		const route = `${request.method} ${request.path}`;
 		if (route === 'POST /cli/token') this.secret(String(JSON.parse(request.body).verifier));
 
+		this.plannedActions.get(route)?.();
+		this.plannedActions.delete(route);
 		const planned = this.plannedAnswers.get(route)?.shift();
 		if (planned) return planned;
 		if (route === 'POST /cli/token') return this.exchange(request);

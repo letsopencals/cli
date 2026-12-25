@@ -1,6 +1,7 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type { AppConfig } from '../../src/app-config/app-config';
 import type { Answer, Login } from './fake-opencals';
+import { answerVersionRoute, fingerprintOf, saveVersion, type FakeVersion } from './fake-versions';
 
 export interface FakeApp {
 	id: string;
@@ -12,6 +13,8 @@ export interface FakeApp {
 	currentVersion: number | null;
 	installCount: number;
 	config: AppConfig;
+	/** Oldest first. `currentVersion` is the number of the last one. */
+	versions: FakeVersion[];
 }
 
 const APP_LIMIT = 50;
@@ -29,19 +32,19 @@ const CONFIG_FIELDS = [
 	'webhooks',
 ];
 /** Some of the permissions, each with the ones it brings along. */
-const PERMISSIONS: Readonly<Record<string, string[]>> = {
+export const PERMISSIONS: Readonly<Record<string, string[]>> = {
 	'appointments.view': [],
 	'appointments.edit': ['appointments.view'],
 	'customers.view': [],
 	'orders.view': [],
 };
 
-const refusal = (status: number, code: string, message: string, details: object = {}): Answer => ({
+export const refusal = (status: number, code: string, message: string, details: object = {}): Answer => ({
 	status,
 	body: { ...details, statusCode: status, code, message },
 });
-const APP_NOT_FOUND = refusal(404, 'APP_NOT_FOUND', 'App not found');
-const WRONG_KIND = refusal(
+export const APP_NOT_FOUND = refusal(404, 'APP_NOT_FOUND', 'App not found');
+export const WRONG_KIND = refusal(
 	403,
 	'developer_token_kind_not_allowed',
 	'This kind of developer token is not allowed here',
@@ -60,7 +63,7 @@ export class FakeApps {
 	constructor(private readonly hide: (secret: string) => string) {}
 
 	/** An app that is there already. */
-	add({ config, ...app }: Partial<Omit<FakeApp, 'config'>> & { config?: Partial<AppConfig> } = {}): FakeApp {
+	add({ config, currentVersion = 12, ...app }: Partial<Omit<FakeApp, 'config' | 'versions'>> & { config?: Partial<AppConfig> } = {}): FakeApp {
 		const name = app.name ?? config?.name ?? 'Meeting Notes';
 		const added: FakeApp = {
 			id: `app-${this.apps.length + 1}`,
@@ -68,7 +71,8 @@ export class FakeApps {
 			handle: name.toLowerCase().replaceAll(' ', '-'),
 			clientId: `oc_client_${randomBytes(16).toString('hex')}`,
 			distribution: 'custom',
-			currentVersion: 12,
+			currentVersion: null,
+			versions: [],
 			installCount: 14,
 			...app,
 			name,
@@ -86,6 +90,7 @@ export class FakeApps {
 				...config,
 			},
 		};
+		for (let number = 1; number <= (currentVersion ?? 0); number += 1) saveVersion(added, { source: 'cli' });
 		this.apps.unshift(added);
 
 		return added;
@@ -95,7 +100,7 @@ export class FakeApps {
 	change(app: FakeApp, config: Partial<AppConfig>): void {
 		Object.assign(app.config, config);
 		app.name = app.config.name;
-		app.currentVersion = (app.currentVersion ?? 0) + 1;
+		saveVersion(app, { source: 'dashboard' });
 	}
 
 	get all(): readonly FakeApp[] {
@@ -109,20 +114,23 @@ export class FakeApps {
 		}
 		if (route === 'POST /cli/apps') return login.kind === 'cli' ? this.create(JSON.parse(body), login) : WRONG_KIND;
 
-		const [, appId] = /^GET \/cli\/apps\/([^/]+)$/.exec(route) ?? [];
+		const [, method, appId, rest] = /^(\w+) \/cli\/apps\/([^/]+)(.*)$/.exec(route) ?? [];
+		if (appId === undefined) return undefined;
+		const app = this.find(appId, login);
+		if (!app) return APP_NOT_FOUND;
+		if (method === 'GET' && !rest) return { status: 200, body: detailOf(app) };
 
-		return appId === undefined ? undefined : this.read(appId, login);
+		return answerVersionRoute(`${method} ${rest}`, body, app, login);
 	}
 
 	private appsOf({ organization }: Login): FakeApp[] {
 		return this.apps.filter(({ organizationId }) => organizationId === organization.id);
 	}
 
-	private read(appId: string, login: Login): Answer {
-		const app = this.appsOf(login).find(({ id }) => id === appId);
+	private find(appId: string, login: Login): FakeApp | undefined {
 		const isAllowed = login.kind === 'cli' || login.appId === appId;
 
-		return app && isAllowed ? { status: 200, body: detailOf(app) } : APP_NOT_FOUND;
+		return isAllowed ? this.appsOf(login).find(({ id }) => id === appId) : undefined;
 	}
 
 	private create({ handle, ...config }: AppConfig & { handle: string }, login: Login): Answer {
@@ -197,7 +205,7 @@ function summaryOf({ id, name, handle, clientId, currentVersion }: FakeApp) {
 
 function detailOf(app: FakeApp) {
 	const { distribution, installCount, config } = app;
-	const fingerprint = createHash('sha256').update(JSON.stringify(config)).digest('hex');
+	const fingerprint = fingerprintOf(config);
 
 	return { ...summaryOf(app), distribution, fingerprint, installCount, config, addedLater: 'an older CLI ignores this' };
 }
