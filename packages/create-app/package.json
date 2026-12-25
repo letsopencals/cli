@@ -1,0 +1,32 @@
+{
+	"name": "@opencals/create-app",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Start a new Opencals app: npm create @opencals/app",
+	"keywords": ["opencals", "booking", "create"],
+	"license": "MIT",
+	"homepage": "https://github.com/letsopencals/cli/tree/main/packages/create-app#readme",
+	"bugs": "https://github.com/letsopencals/cli/issues",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/letsopencals/cli.git",
+		"directory": "packages/create-app"
+	},
+	"type": "module",
+	"engines": {
+		"node": ">=20"
+	},
+	"files": ["bin"],
+	"bin": {
+		"create-app": "bin/create-app.js"
+	},
+	"exports": {
+		"./package.json": "./package.json"
+	},
+	"dependencies": {
+		"@opencals/cli": "0.1.0"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}
