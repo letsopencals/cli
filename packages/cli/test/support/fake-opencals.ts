@@ -17,6 +17,8 @@ export interface Answer {
 	body?: unknown;
 	/** Never answers. */
 	hangs?: boolean;
+	/** Answers after this many milliseconds. */
+	delay?: number;
 }
 
 export interface Login {
@@ -64,6 +66,7 @@ export class FakeOpencals {
 			const answer = fake.answer(seen);
 			if (fake.lostAnswers.delete(`${seen.method} ${seen.path}`)) return response.destroy();
 			if (answer.hangs) return;
+			if (answer.delay) await new Promise((resolve) => setTimeout(resolve, answer.delay));
 			response.writeHead(answer.status, { 'content-type': 'application/json', ...answer.headers });
 			response.end(answer.body === undefined ? undefined : JSON.stringify(answer.body));
 		});

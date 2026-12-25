@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import type { AppConfig } from '../../src/app-config/app-config';
+import { saveDevConfig } from './fake-dev-config';
 import type { Answer, Login } from './fake-opencals';
 import { answerVersionRoute, fingerprintOf, saveVersion, type FakeVersion } from './fake-versions';
 
@@ -15,6 +16,8 @@ export interface FakeApp {
 	config: AppConfig;
 	/** Oldest first. `currentVersion` is the number of the last one. */
 	versions: FakeVersion[];
+	/** Listed, or on a store outside the organization: `app dev` is refused. */
+	isUsedOutside?: boolean;
 }
 
 const APP_LIMIT = 50;
@@ -116,9 +119,12 @@ export class FakeApps {
 
 		const [, method, appId, rest] = /^(\w+) \/cli\/apps\/([^/]+)(.*)$/.exec(route) ?? [];
 		if (appId === undefined) return undefined;
+		const isDevConfig = `${method} ${rest}` === 'PUT /dev-config';
+		if (isDevConfig && login.kind !== 'cli') return WRONG_KIND;
 		const app = this.find(appId, login);
 		if (!app) return APP_NOT_FOUND;
 		if (method === 'GET' && !rest) return { status: 200, body: detailOf(app) };
+		if (isDevConfig) return saveDevConfig(app, body);
 
 		return answerVersionRoute(`${method} ${rest}`, body, app, login);
 	}
@@ -175,7 +181,7 @@ export class FakeApps {
 }
 
 /** The first rule a new app's configuration breaks. */
-function refusalOf(config: AppConfig, handle: string): Answer | undefined {
+export function refusalOf(config: AppConfig, handle: string): Answer | undefined {
 	const unknown = Object.keys(config).filter((field) => !CONFIG_FIELDS.includes(field));
 	if (unknown.length > 0) {
 		return invalidFields(unknown.map((property) => ({ property, messages: [`${property} is an unknown field`] })));

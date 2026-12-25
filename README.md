@@ -22,8 +22,8 @@ node packages/cli/dist/opencals.js --help
 ```
 
 `npm test` builds first. The end-to-end tests run the built command against a fake server, in a temporary home folder,
-with a fake keychain and a fake browser. They fail if the CLI starts any other program, or prints a token, a sign-in
-code or a verifier.
+with a fake keychain, browser and tunnel. They fail if the CLI starts any other program than those and the test's own dev
+command, sends a request to another computer, or prints a token, a sign-in code or a verifier.
 
 | Command | What it does |
 |---|---|

@@ -185,6 +185,11 @@ export class CliRun {
 		this.child.stdin?.write(`${line}\n`);
 	}
 
+	/** Ctrl+C, for a run in a real terminal. */
+	pressCtrlC(): void {
+		this.child.stdin?.write('\x03');
+	}
+
 	endInput(): void {
 		this.child.stdin?.end();
 	}

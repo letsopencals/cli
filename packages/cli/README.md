@@ -21,6 +21,7 @@ Needs Node 20 or later. It has one dependency, which reads TOML and has none its
 | `opencals app link` | Links this folder to an app you have, and writes its settings into the configuration file |
 | `opencals app pull` | Writes the app's live settings into the configuration file |
 | `opencals app validate` | Checks the configuration file, without signing in |
+| `opencals app dev` | Runs the app on this computer, behind a tunnel, and points the app in Opencals at it |
 | `opencals app diff` | Shows what a deploy would change |
 | `opencals app deploy` | Shows the changes, asks, and applies the configuration file to the app |
 | `opencals app versions` | Lists the versions of the app's configuration |
@@ -31,7 +32,7 @@ Every command takes these options:
 | Option | What it does |
 |---|---|
 | `--json` | Prints the result, or the error, as one JSON document on stdout. Messages go to stderr |
-| `--no-input` | Never asks anything or opens a browser; fails instead |
+| `--no-input` | Never asks anything or opens a browser; fails instead. `app dev` runs its command without asking |
 | `--server <address>` | Uses another Opencals server |
 | `--help`, `-h` | Shows help |
 | `--version`, `-v` | Shows the version |
@@ -83,6 +84,38 @@ stays as it is. `link` and `pull` show the difference and ask before they replac
 Without one they exit with 3.
 
 `--config <name>` works with `opencals.app.<name>.toml` instead, for example for a second app that you develop on.
+
+### Working on it
+
+```bash
+opencals app dev
+```
+
+This opens a tunnel to your computer, starts the `command` under `[dev]` and points the app in Opencals at the tunnel. It
+then prints the app's address and a link to install the app on a store. Each time you save the configuration file, it
+is applied. A file with a mistake is reported and changes nothing. Changes under `[dev]` count from the next start.
+
+- **Which app:** use one that only your organization's own stores have. Opencals refuses an app that is listed, or that a
+  store outside your organization has. `app dev` changes the app's live settings without asking, but makes no version.
+- **The command** comes from the project, so the CLI shows it and asks before it runs in a folder for the first time, and
+  again when it changed. `--no-input` runs it without asking.
+- **What it gets:** `APP_BASE_URL` (the tunnel), `OPENCALS_CLIENT_ID`, `OPENCALS_API_URL`, `OPENCALS_DASHBOARD_URL` and
+  `PORT`, next to your own environment. The client secret stays in your `.env.local`. The command must listen on the
+  `port` under `[dev]`.
+- **Stopping:** Ctrl+C ends everything it started. The app still points at the closed tunnel until the next
+  `opencals app dev` or `opencals app deploy`.
+
+The tunnel is a Cloudflare quick tunnel, which needs no account. Anyone with its address can reach your dev server while
+it runs. The first run downloads `cloudflared` from its GitHub release into `~/.cache/opencals-cli` (on Windows
+`%LOCALAPPDATA%\opencals-cli\cache`). The CLI knows the hash of that one version and checks it before every run. It
+doesn't use a `cloudflared` or a cloudflared configuration you have already. Quick tunnels have no guaranteed uptime and
+don't carry server-sent events.
+
+To use another tunnel, run it yourself to the port under `[dev]` and give its address. Nothing is downloaded then:
+
+```bash
+opencals app dev --tunnel-url https://my-tunnel.example.com
+```
 
 ### The configuration file
 
@@ -250,7 +283,7 @@ A keychain protects a login on a lost disk or in a backup. It doesn't protect it
 ## Another server
 
 `--server`, or `OPENCALS_SERVER` in your environment, chooses another Opencals server. Logins are kept separately for
-each. `login` and `app init` also need that server's dashboard:
+each. `login`, `app init` and `app dev` also need that server's dashboard:
 
 ```bash
 opencals login --server http://localhost:3000 --dashboard http://localhost:8010

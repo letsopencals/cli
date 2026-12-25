@@ -1,5 +1,6 @@
 import type { Command } from '../core/command';
 import { deploy } from './app/deploy';
+import { dev } from './app/dev';
 import { diff } from './app/diff';
 import { init } from './app/init';
 import { link } from './app/link';
@@ -20,6 +21,7 @@ export const COMMANDS: readonly Command[] = [
 	link,
 	pull,
 	validate,
+	dev,
 	diff,
 	deploy,
 	versions,

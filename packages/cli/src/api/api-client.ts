@@ -14,6 +14,8 @@ interface ApiRequest {
 	method: 'GET' | 'POST' | 'PUT' | 'DELETE';
 	path: `/${string}`;
 	body?: object;
+	/** Ends the request early. The server may have done it all the same. */
+	stop?: AbortSignal;
 }
 
 interface ApiAnswer {
@@ -53,7 +55,9 @@ export class ApiClient {
 		return toApiError(refusal, this.origin, this.credential?.source);
 	}
 
-	private async fetchAnswer({ method, path, body }: ApiRequest): Promise<ApiAnswer> {
+	private async fetchAnswer({ method, path, body, stop }: ApiRequest): Promise<ApiAnswer> {
+		const limit = startTimeLimit(stop);
+
 		try {
 			const response = await fetch(this.origin + path, {
 				method,
@@ -67,14 +71,43 @@ export class ApiClient {
 				body: body && JSON.stringify(body),
 				// A redirect would take the credential or the sign-in code to an address nobody chose.
 				redirect: 'manual',
-				signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+				signal: limit.signal,
 			});
 
 			return { status: response.status, headers: response.headers, body: parseJson(await response.text()) };
 		} catch (error) {
 			throw describeNetworkError(error, this.origin);
+		} finally {
+			limit.release();
 		}
 	}
+}
+
+interface TimeLimit {
+	signal: AbortSignal;
+	/** Without it, a `stop` that lives long would keep something of every request. */
+	release(): void;
+}
+
+/** Aborted after the longest wait, or by `stop`. Node 20.0 has no `AbortSignal.any` yet. */
+function startTimeLimit(stop: AbortSignal | undefined): TimeLimit {
+	const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+	if (!stop) return { signal: timeout, release: () => undefined };
+
+	const either = new AbortController();
+	const onTimeout = () => either.abort(timeout.reason);
+	const onStop = () => either.abort(stop.reason);
+	timeout.addEventListener('abort', onTimeout);
+	stop.addEventListener('abort', onStop);
+	if (stop.aborted) onStop();
+
+	return {
+		signal: either.signal,
+		release() {
+			timeout.removeEventListener('abort', onTimeout);
+			stop.removeEventListener('abort', onStop);
+		},
+	};
 }
 
 function isSuccess({ status }: ApiAnswer): boolean {
