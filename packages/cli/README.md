@@ -101,7 +101,10 @@ is applied. A file with a mistake is reported and changes nothing. Changes under
   again when it changed. `--no-input` runs it without asking.
 - **What it gets:** `APP_BASE_URL` (the tunnel), `OPENCALS_CLIENT_ID`, `OPENCALS_API_URL`, `OPENCALS_DASHBOARD_URL` and
   `PORT`, next to your own environment. The client secret stays in your `.env.local`. The command must listen on the
-  `port` under `[dev]`.
+  port in `PORT`.
+- **The port:** a free one, picked anew each time from 10000 to 32767. `next dev` and many others follow `PORT` by
+  themselves. For a tool that takes an option, put it in the command: `vite --port $PORT` (`%PORT%` on Windows). For a dev
+  server that can only use one port, set `port` under `[dev]`.
 - **Stopping:** Ctrl+C ends everything it started. The app still points at the closed tunnel until the next
   `opencals app dev` or `opencals app deploy`.
 
@@ -111,7 +114,7 @@ it runs. The first run downloads `cloudflared` from its GitHub release into `~/.
 doesn't use a `cloudflared` or a cloudflared configuration you have already. Quick tunnels have no guaranteed uptime and
 don't carry server-sent events.
 
-To use another tunnel, run it yourself to the port under `[dev]` and give its address. Nothing is downloaded then:
+To use another tunnel, set `port` under `[dev]`, run the tunnel to that port and give its address. Nothing is downloaded then:
 
 ```bash
 opencals app dev --tunnel-url https://my-tunnel.example.com
@@ -146,7 +149,6 @@ size = "large"
 
 [dev]
 command = "npm run dev"
-port = 3000
 ```
 
 | Key | Needed | What it is |
@@ -168,7 +170,8 @@ port = 3000
 | `extensions.title` | Yes | Up to 40 characters |
 | `extensions.path` | Yes | Its page in the app |
 | `extensions.size` | | For an action: `"default"` or `"large"` |
-| `dev.command`, `dev.port` | Both, with `[dev]` | How to start the dev server, and where it listens. Opencals never gets them |
+| `dev.command` | With `[dev]` | How to start the dev server. Opencals never gets it |
+| `dev.port` | | The one port the dev server can use. Without it, `app dev` picks a free one |
 
 `redirect_urls` and `compliance_url` take full addresses, or paths, which start from the origin of `url`. Addresses must use
 https, except on `localhost` and `127.0.0.1`. `compliance_url` always needs https, so a path there waits until `url` is

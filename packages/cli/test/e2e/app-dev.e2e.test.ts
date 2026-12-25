@@ -137,6 +137,7 @@ describe('opencals app dev', () => {
 		const given = readFileSync(join(session.computer.folder, 'server-environment.json'), 'utf8');
 		expect(JSON.parse(given)).toMatchObject({ APP_BASE_URL: TUNNEL });
 		expect(started.stderr).toContain(`Meeting Notes runs at ${TUNNEL}/dashboard?tab=notes\n`);
+		expect(started.stderr).toContain(`On this computer: http://localhost:${port}/dashboard?tab=notes\n`);
 		expect(started.json).toMatchObject({ pointsAt: `${TUNNEL}/dashboard?tab=notes` });
 	});
 
@@ -245,6 +246,15 @@ describe('opencals app dev', () => {
 
 			expect(await failed.exitCode).toBe(1);
 			expect(failed.stderr).toContain(`Port ${port} is already in use`);
+			expect(failed.stderr).toContain('or remove the port line there: then the CLI picks a free one.');
+		});
+
+		it('needs a port in the file for a tunnel that goes to one', async () => {
+			edit(`port = ${port}`, '');
+			const failed = await failing(['--no-input']);
+
+			expect(await failed.exitCode).toBe(2);
+			expect(failed.stderr).toContain(`Set port under [dev] in ${FILE}`);
 		});
 
 		it('says so when the port was taken while it asked', async () => {
@@ -524,6 +534,33 @@ describe('opencals app dev', () => {
 			expect(await stop(started)).toBe(0);
 			expect(started.stdout).toContain(`still points at ${QUICK_TUNNEL}`);
 			await expectNothingRuns();
+		});
+
+		it.skipIf(isWindows)('goes to a free port when the file has none, which the dev server gets as PORT', async () => {
+			keepCloudflared('a cloudflared for tests');
+			edit(`port = ${port}`, '');
+			const started = startTunnel();
+			const [, picked] = await started.waitFor(/On this computer: http:\/\/localhost:(\d+)\n[^]*Press Ctrl\+C to stop/);
+			const answer = await fetch(`http://localhost:${picked}`);
+			await stop(started);
+
+			expect(Number(picked)).toBeGreaterThanOrEqual(10_000);
+			expect(Number(picked)).toBeLessThanOrEqual(32_767);
+			expect(await answer.text()).toBe('ok');
+			expect(startedTunnels()[0]?.args).toContain(`http://localhost:${picked}`);
+			const given = readFileSync(join(session.computer.folder, 'server-environment.json'), 'utf8');
+			expect(JSON.parse(given)).toMatchObject({ PORT: picked });
+		});
+
+		it('says to run it again when the picked port is taken before the dev server starts', async () => {
+			keepCloudflared('a cloudflared for tests');
+			edit(`port = ${port}`, '');
+			const started = startTunnel({ environment: { ...environment, FAKE_TUNNEL: 'takes the port' } });
+
+			expect(await started.exitCode).toBe(1);
+			expect(started.stderr).toMatch(/Port \d{5} is already in use\. Run opencals app dev again: it picks another one\./);
+			expect(startedCommands()).toBe(0);
+			expect(devConfigs()).toEqual([]);
 		});
 
 		it('runs no other program found in its place', async () => {

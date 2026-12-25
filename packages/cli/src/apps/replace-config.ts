@@ -91,7 +91,7 @@ function differenceLines(
 		...lines,
 		...(isOtherApp ? ['', `The file is linked to another app now: ${inspected.clientId}.`] : []),
 		...(inspected.dev === undefined
-			? ['', "The [dev] table can't be read, so it will be lost. Write down its command and port to add them again."]
+			? ['', "The [dev] table can't be read, so it will be lost. Write down its settings to add them again."]
 			: []),
 	];
 }

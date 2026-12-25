@@ -109,7 +109,7 @@ describe('with an app', () => {
 			const text = computer.read(FILE);
 			expect(text).toContain('pulled_version = 12');
 			expect(text).toContain('redirect_urls = ["/auth/callback"]');
-			expect(text).toContain('[dev]\ncommand = "npm run dev"\nport = 3000');
+			expect(text).toMatch(/\[dev\]\ncommand = "npm run dev"\n$/);
 			expect(await (await computer.run(['app', 'validate'])).exitCode).toBe(0);
 		});
 
@@ -197,7 +197,7 @@ describe('with an app', () => {
 		it('writes what changed in the dashboard after a yes, and keeps only [dev] of the file', async () => {
 			const { computer, opencals } = session;
 			const app = await linked();
-			computer.write(FILE, `# lost\n${computer.read(FILE)}`.replace('port = 3000', 'port = 4000'));
+			computer.write(FILE, `# lost\n${computer.read(FILE)}`+ 'port = 4000\n');
 			opencals.apps.change(app, { name: 'New "name"', description: null });
 			const run = await answering(['app', 'pull'], /Replace opencals\.app\.toml\?/, 'y');
 
@@ -253,7 +253,7 @@ describe('with an app', () => {
 		});
 
 		it.each([
-			['a [dev] with a mistake', 'port = 3000', 'port = "3000"'],
+			['a [dev] with a mistake', 'command = "npm run dev"', 'command = 1'],
 			['a [dev] in a file that isn’t TOML', 'embedded = true', 'embedded = '],
 			['a [dev] in a file of another schema', 'schema = 1', 'schema = 99'],
 		])('says before it asks that %s will be lost', async (_, from, to) => {

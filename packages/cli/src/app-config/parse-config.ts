@@ -258,7 +258,7 @@ function readDev(reader: TableReader): DevSettings | null | undefined {
 	if (!table) return table;
 
 	const command = table.requiredText('command', { longest: 1000, pattern: [ONE_LINE, 'must be one line'] });
-	const port = table.requiredNumber('port', 1, HIGHEST_PORT);
+	const port = table.optionalNumber('port', 1, HIGHEST_PORT);
 
 	return command === undefined || port === undefined ? undefined : { command, port };
 }

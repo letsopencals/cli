@@ -1,5 +1,7 @@
 // Prints what cloudflared prints. FAKE_TUNNEL says how it goes; what it was started with goes into the current folder.
 import { writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
 import { createInterface } from 'node:readline';
 
 const mode = process.env.FAKE_TUNNEL;
@@ -11,6 +13,10 @@ log('INF Requesting new quick Tunnel on trycloudflare.com...');
 if (mode === 'refused') {
 	log('ERR failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": 429 Too Many Requests');
 	process.exit(1);
+}
+if (mode === 'takes the port') {
+	const { port } = new URL(process.argv.at(-1));
+	await once(createServer().listen(Number(port), '127.0.0.1'), 'listening');
 }
 if (mode === 'odd addresses') {
 	log('INF |  https://api.trycloudflare.com  |');

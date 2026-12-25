@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startDevServer, type DevServer } from '../../src/dev/dev-server';
-import { assertPortFree, untilPortAnswers } from '../../src/dev/local-port';
+import { assertPortFree, pickFreePort, untilPortAnswers } from '../../src/dev/local-port';
 import { runUntilStopped, type RunningPrograms } from '../../src/dev/run-until-stopped';
 import { freePort } from '../support/free-port';
 import { TestOutput } from '../support/test-output';
@@ -26,10 +26,12 @@ describe('startDevServer', () => {
 	let folder: string;
 	let output: TestOutput;
 	let port: number;
+	let isPickedPort: boolean;
 	beforeEach(async () => {
 		folder = realpathSync(mkdtempSync(join(tmpdir(), 'dev-server-')));
 		output = new TestOutput();
 		port = await freePort();
+		isPickedPort = false;
 	});
 	afterEach(() => {
 		vi.unstubAllEnvs();
@@ -43,7 +45,7 @@ describe('startDevServer', () => {
 
 		return runUntilStopped(output, async (programs) => {
 			const settings = { PORT: String(port), APP_BASE_URL: 'https://some-name.trycloudflare.com' };
-			await use(startDevServer(programs, { command: 'node server.cjs', port, folder, settings, output }), programs);
+			await use(startDevServer(programs, { command: 'node server.cjs', port, isPickedPort, folder, settings, output }), programs);
 			throw done;
 		});
 	}
@@ -52,7 +54,7 @@ describe('startDevServer', () => {
 		await expect(
 			run(`setTimeout(() => ${LISTEN}${host}), 300)`, async (server) => {
 				await server.untilItAnswers();
-				await expect(assertPortFree(port)).rejects.toMatchObject({ code: 'port_in_use' });
+				await expect(assertPortFree(port, 'Do this.')).rejects.toMatchObject({ code: 'port_in_use' });
 			}),
 		).rejects.toBe(done);
 	});
@@ -60,7 +62,7 @@ describe('startDevServer', () => {
 	it('runs a line for the shell', async () => {
 		const command = 'echo first && echo second';
 		const work = async (programs: RunningPrograms) => {
-			startDevServer(programs, { command, port, folder, settings: {}, output });
+			startDevServer(programs, { command, port, isPickedPort: true, folder, settings: {}, output });
 		};
 
 		await expect(runUntilStopped(output, work)).rejects.toThrow('The dev server ended with exit code 0');
@@ -90,7 +92,11 @@ describe('startDevServer', () => {
 		expect(output.printed.text).not.toMatch(/\x1b|\u2028|\u0085|x{43}/);
 	});
 
-	it('names the port when nothing answers there', async () => {
+	it.each([
+		[false, "The port under [dev] in the app's file must be the one it listens on."],
+		[true, 'must listen on the port in the PORT variable. When its tool takes the port as an option, add it, like vite --port '],
+	])('says what to do when nothing answers on the port (picked: %s)', async (isPicked, advice) => {
+		isPickedPort = isPicked;
 		const { setTimeout } = globalThis;
 		vi.spyOn(globalThis, 'setTimeout').mockImplementation(((callback: () => void, delay = 0, ...args: []) =>
 			setTimeout(callback, delay === 120_000 ? 1_000 : delay, ...args)) as typeof setTimeout);
@@ -100,8 +106,9 @@ describe('startDevServer', () => {
 
 		await expect(work).rejects.toMatchObject({
 			code: 'dev_server_not_answering',
-			message: expect.stringContaining(`nothing answers on port ${port} after 120 seconds`),
+			message: expect.stringMatching(/^The dev server runs, but nothing answers on port \d+ after 120 seconds\. /),
 		});
+		await expect(work).rejects.toThrow(advice);
 	});
 
 	it('doesn’t count as answering when it is stopped meanwhile', async () => {
@@ -117,15 +124,41 @@ describe('startDevServer', () => {
 
 describe('ports', () => {
 	it('are free when nothing listens', async () => {
-		await expect(assertPortFree(await freePort())).resolves.toBeUndefined();
+		await expect(assertPortFree(await freePort(), 'Do this.')).resolves.toBeUndefined();
 	});
 
 	it.each(['127.0.0.1', '::1', '::', '0.0.0.0'])('are in use when something listens on %s', async (address) => {
 		const server = await listen(address);
 
-		await expect(assertPortFree(portOf(server))).rejects.toMatchObject({ code: 'port_in_use' });
+		await expect(assertPortFree(portOf(server), 'Do this.')).rejects.toMatchObject({ code: 'port_in_use' });
 		await untilPortAnswers(portOf(server), new AbortController().signal);
 		server.close();
+	});
+
+	it('are picked with five digits, another one when the first is taken', async () => {
+		const taken = await listen('127.0.0.1', await pickFreePort());
+		const takenPort = portOf(taken);
+		const next = (takenPort - 10_000 + 0.5) / 22_768;
+		const random = vi.spyOn(Math, 'random').mockReturnValueOnce(next);
+		const picked = await pickFreePort();
+		taken.close();
+
+		expect(random.mock.calls.length).toBeGreaterThan(1);
+		random.mockRestore();
+		expect(picked).not.toBe(takenPort);
+		expect(picked).toBeGreaterThanOrEqual(10_000);
+		expect(picked).toBeLessThanOrEqual(32_767);
+		await expect(assertPortFree(picked, 'Do this.')).resolves.toBeUndefined();
+	});
+
+	it('are not picked when only ::1 has them', async () => {
+		const taken = await listen('::1', await pickFreePort());
+		vi.spyOn(Math, 'random').mockReturnValue((portOf(taken) - 10_000 + 0.5) / 22_768);
+		const picking = pickFreePort();
+
+		await expect(picking).rejects.toMatchObject({ code: 'no_free_port' });
+		taken.close();
+		vi.restoreAllMocks();
 	});
 
 	it('are not waited for after a stop', async () => {

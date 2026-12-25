@@ -95,7 +95,7 @@ describe('commands named for another run, with --config local', () => {
 	it.skipIf(process.platform === 'win32')('while app dev runs and when it stops', async () => {
 		await link();
 		const port = await freePort();
-		edit(/command = .*\nport = .*/, `command = 'node "${SERVER}"'\nport = ${port}`);
+		edit(/command = .*/, `command = 'node "${SERVER}"'\nport = ${port}`);
 		const args = ['--tunnel-url', 'https://my-tunnel.example.com', '--no-input'];
 		const started = session.computer.start(['app', 'dev', ...args, '--config', 'local']);
 		await started.waitFor(/Press Ctrl\+C to stop/);
