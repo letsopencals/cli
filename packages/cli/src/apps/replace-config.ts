@@ -27,8 +27,8 @@ export interface ReplacedConfig {
 }
 
 /**
- * Writes an app's live configuration into the file. An existing one keeps its `[dev]`, and is replaced only after its
- * difference was shown and agreed to. When nothing but the version differs, only the version is written.
+ * Writes an app's live configuration into the file. An existing one is replaced only after its difference was shown and
+ * agreed to. Its `[dev]` stays when it can be read. When nothing but the version differs, only the version is written.
  */
 export async function replaceConfig(
 	fileName: string,
@@ -46,7 +46,7 @@ export async function replaceConfig(
 	}
 
 	const dev = existing ? existing.inspected.dev : DEFAULT_DEV;
-	const file = toConfigFile(config, { clientId, pulledVersion: currentVersion, dev });
+	const file = toConfigFile(config, { clientId, pulledVersion: currentVersion, dev: dev ?? null });
 	const write = (text: string) => writeConfigText(process.cwd(), fileName, text);
 	if (!existing) {
 		await write(writeConfig(file));
@@ -87,7 +87,13 @@ function differenceLines(
 		: [heading, '', "The file has problems, so the difference can't be shown:", ...problemLines(inspected.problems)];
 	const isOtherApp = inspected.clientId !== null && inspected.clientId !== clientId;
 
-	return isOtherApp ? [...lines, '', `The file is linked to another app now: ${inspected.clientId}.`] : lines;
+	return [
+		...lines,
+		...(isOtherApp ? ['', `The file is linked to another app now: ${inspected.clientId}.`] : []),
+		...(inspected.dev === undefined
+			? ['', "The [dev] table can't be read, so it will be lost. Write down its command and port to add them again."]
+			: []),
+	];
 }
 
 async function confirmReplacing(

@@ -252,6 +252,35 @@ describe('with an app', () => {
 			expect(await (await computer.run(['app', 'pull'])).exitCode).toBe(2);
 		});
 
+		it.each([
+			['a [dev] with a mistake', 'port = 3000', 'port = "3000"'],
+			['a [dev] in a file that isn’t TOML', 'embedded = true', 'embedded = '],
+			['a [dev] in a file of another schema', 'schema = 1', 'schema = 99'],
+		])('says before it asks that %s will be lost', async (_, from, to) => {
+			const { computer, opencals } = session;
+			const app = await linked();
+			const broken = computer.read(FILE).replace(from, to);
+			computer.write(FILE, broken);
+			const lost = /The \[dev\] table can't be read, so it will be lost\.[^]*Replace opencals\.app\.toml\? Its comments are lost\. /;
+			const args = ['app', 'link', '--client-id', app.clientId];
+
+			expect((await answering(args, /Replace/, 'n')).stderr).toMatch(lost);
+			expect(computer.read(FILE)).toBe(broken);
+			expect((await answering(args, /Replace/, 'y')).stderr).toMatch(lost);
+			expect(computer.read(FILE)).not.toContain('[dev]');
+			expect(opencals.apps.all).toHaveLength(1);
+		});
+
+		it('says nothing about [dev] when the file never had one', async () => {
+			const { computer, opencals } = session;
+			const app = await linked();
+			const [settings = ''] = computer.read(FILE).split('[dev]');
+			computer.write(FILE, settings.replace('embedded = true', 'embeded = true'));
+			opencals.apps.change(app, {});
+
+			expect((await answering(['app', 'pull'], /Replace/, 'y')).stderr).not.toContain('[dev]');
+		});
+
 		it('stops at webhooks, which the file can’t have yet', async () => {
 			const { computer, opencals } = session;
 			const app = await linked();

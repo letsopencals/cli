@@ -44,7 +44,8 @@ export interface InspectedConfig {
 	file: AppConfigFile | null;
 	problems: readonly ConfigProblem[];
 	clientId: string | null;
-	dev: DevSettings | null;
+	/** Null when the file has none. Undefined when it can't be read, or when the file can't be read at all. */
+	dev: DevSettings | null | undefined;
 }
 
 /** The file's content. Throws `invalid_config`, naming every problem, when it breaks a rule. */
@@ -60,10 +61,12 @@ export function inspectConfig(text: string, fileName: string): InspectedConfig {
 	const problems: ConfigProblem[] = [];
 	assertNoSecretInText(text, fileName);
 	const table = readToml(text, problems);
-	if (!table) return { file: null, problems, clientId: null, dev: null };
+	if (!table) return { file: null, problems, clientId: null, dev: undefined };
 
 	assertNoSecretInValues(table, fileName);
-	if (!isKnownSchema(table.schema, problems)) return { file: null, problems, clientId: null, dev: null };
+	if (!isKnownSchema(table.schema, problems)) {
+		return { file: null, problems, clientId: null, dev: 'dev' in table ? undefined : null };
+	}
 
 	const { webhooks, ...settings } = table;
 	if (webhooks !== undefined) problems.push({ key: 'webhooks', message: "can't be declared in the file yet" });
@@ -79,7 +82,7 @@ export function inspectConfig(text: string, fileName: string): InspectedConfig {
 		file: problems.length === 0 && file ? file : null,
 		problems,
 		clientId: clientId ?? null,
-		dev: dev ?? null,
+		dev,
 	};
 }
 
