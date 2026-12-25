@@ -26,6 +26,8 @@ const PLANTED = [
 	['AWS account id', joined('123456', '789012')],
 	['AWS account id', joined('123456', '789012', '.dkr.ecr.eu-west-2.example')],
 	['AWS account id', joined('assets-', '123456', '789012', '-eu-west-2')],
+	['Opencals credential', joined('odt', '_a1b2c3d4e5f6a7b8c9d0')],
+	['Opencals credential', joined('odc', '_a1b2c3d4e5f6a7b8c9d0')],
 	['S3 bucket', joined('s3', '://some-bucket/key')],
 	['S3 bucket', joined('https://some-bucket.s3', '.eu-west-2.amazonaws.com/key')],
 	['S3 bucket', joined('https://s3', '.eu-west-2.amazonaws.com/some-bucket')],
@@ -130,6 +132,7 @@ test("passes GitHub's own merge commit, and nothing that only looks like one", (
 		});
 
 	merge(joined('Merge pull request #1 from letsopencals', '/', 'fix/some-branch\n\nFix something'));
+	merge(joined('Bump a package\n\nSigned-off-by: dependabot[bot] <support', '@', 'github.com>'));
 	assert.equal(scan(dir, tarball('merge', CLEAN)).status, 0, scan(dir, tarball('merge-output', CLEAN)).output);
 
 	merge(joined('Merge pull request #2 from letsopencals', '/', 'some-branch and more'));

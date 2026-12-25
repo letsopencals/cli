@@ -7,9 +7,12 @@ const STANDARD_NAMES = 'SHA|UTF|AES|ISO|RFC|RSA|HMAC|HS|ES|RS|P|CVE|GHSA|MD|BCP|
 /** What GitHub itself writes into the merge commit of a pull request: a branch name, and its own address. */
 const MERGE_LINE = '^Merge pull request #\\d+ from ';
 const GITHUB_COMMITTER = 'GitHub <';
+/** Dependabot signs its commits off with this public address. */
+const GITHUB_SUPPORT = 'support@github\\.com(?![\\w-]|\\.\\w)';
 const UUID_START = '[\\da-f]{8}-(?:[\\da-f]{4}-){3}';
 
 export const DENYLIST = [
+	{ kind: 'Opencals credential', pattern: /\b(?:oca|occ|ocr|odc|odt|spk|whsec)_(?!not-a-real-)[\w-]{16,}/ },
 	{ kind: 'link to a private repository', pattern: new RegExp(`(?<!${MERGE_LINE}(?=letsopencals/[\\w./-]+$))letsopencals/(?!(?:${PUBLIC_REPOSITORIES})(?![\\w-]))[\\w.-]+`, 'i') },
 	{ kind: 'reference to an internal document', pattern: /hand(?:book)|internal[-]docs|\bfeatures\/[\w-]+\/[A-Z]/i },
 	{ kind: 'internal host', pattern: /(?:\bdev|\bstaging|\bdemo)\.opencals\.|\b[\w-]+\.internal\b|\.compute\.amazonaws\.|\.elb\.amazonaws\./i },
@@ -21,7 +24,7 @@ export const DENYLIST = [
 	{
 		// `//user@host` is the user part of a URL, not an address.
 		kind: 'email address',
-		pattern: new RegExp(`(?<![\\w.+/-])(?!(?<=${GITHUB_COMMITTER})noreply@github\\.com>)[\\w.+-]+@(?!(?:${PUBLIC_EMAIL_DOMAINS})\\b)[a-z\\d-]+(?:\\.[a-z\\d-]+)*\\.[a-z]{2,}\\b`, 'i'),
+		pattern: new RegExp(`(?<![\\w.+/-])(?!(?<=${GITHUB_COMMITTER})noreply@github\\.com>)(?!${GITHUB_SUPPORT})[\\w.+-]+@(?!(?:${PUBLIC_EMAIL_DOMAINS})\\b)[a-z\\d-]+(?:\\.[a-z\\d-]+)*\\.[a-z]{2,}\\b`, 'i'),
 	},
 	{ kind: 'decision or finding number', pattern: /\b(?:decision|finding)s?\s+#?\d+|§\s?\d/i },
 	{
