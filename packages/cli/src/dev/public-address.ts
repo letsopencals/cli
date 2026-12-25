@@ -44,8 +44,11 @@ export async function openPublicAddress(
 		output,
 		stop: programs.stop,
 	});
-	output.message('Opening a tunnel to this computer.');
-	const tunnel = startTunnel(programs, cloudflared, port);
+	const step = { doing: 'Opening a tunnel', plain: 'Opening a tunnel to this computer.', done: 'Opened a tunnel' };
 
-	return { origin: await tunnel.untilItHasAnAddress(), untilItIsConnected: tunnel.untilItIsConnected };
+	return output.step(step, async () => {
+		const tunnel = startTunnel(programs, cloudflared, port);
+
+		return { origin: await tunnel.untilItHasAnAddress(), untilItIsConnected: tunnel.untilItIsConnected };
+	});
 }

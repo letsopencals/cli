@@ -1,8 +1,9 @@
 import type { ApiClient } from '../api/api-client';
 import { ApiError } from '../api/api-error';
 import { exchangeSignInCode, readNewLogin, type NewLogin, type SignInExchange } from '../api/developer-session';
-import { CliError, UsageError } from '../core/cli-error';
+import { CliError, StoppedError, UsageError } from '../core/cli-error';
 import type { Output } from '../core/output';
+import { dim } from '../look/line';
 import { CallbackListener, type SignInAnswer } from './callback-listener';
 import { openBrowser } from './open-browser';
 import { endUnusedLogins } from './end-unused-logins';
@@ -35,11 +36,12 @@ export async function signInWithBrowser({
 	try {
 		const address = signInAddress(dashboardOrigin, request, listener.port);
 		announce(output, request.matchingCode, address);
-		openBrowser(address, () => output.message("The browser couldn't be opened. Open the address above yourself."));
+		openBrowser(address, () => output.warn("The browser couldn't be opened. Open the address above yourself."));
 
-		const answer = await waitForAnswer(listener.answer, stop);
+		const waiting = `Waiting for your approval, up to ${APPROVAL_TIMEOUT_MINUTES} minutes (Ctrl+C stops)`;
+		const answer = await output.step({ doing: waiting }, () => waitForAnswer(listener.answer, stop));
 		if (answer.kind === 'cancelled') {
-			throw new CliError('sign_in_cancelled', 'Sign-in cancelled in the browser. Nothing was changed.');
+			throw new StoppedError('sign_in_cancelled', 'Sign-in cancelled in the browser. Nothing was changed.');
 		}
 		output.hide(answer.code);
 
@@ -60,7 +62,7 @@ async function startListener(port: number, state: string, output: Output): Promi
 	const onForeignAnswer = () => {
 		if (hasWarned) return;
 		hasWarned = true;
-		output.message(
+		output.warn(
 			"Ignored an answer that doesn't belong to this sign-in. Use the address above, or press Ctrl+C and run opencals login again.",
 		);
 	};
@@ -78,16 +80,22 @@ async function startListener(port: number, state: string, output: Output): Promi
 }
 
 function announce(output: Output, matchingCode: string, address: string): void {
-	output.message(
-		'',
-		`  Your code: ${matchingCode}`,
-		'',
-		'Your browser opens a page that shows a code. Approve only if it is this one.',
-		"If the browser doesn't open, go to this address yourself, and don't share it:",
-		'',
-		address,
-		'',
-		`Waiting for your approval, for up to ${APPROVAL_TIMEOUT_MINUTES} minutes. Press Ctrl+C to stop.`,
+	const compare = 'Your browser opens a page that shows a code. Approve only if it is this one.';
+	const byHand = "If the browser doesn't open, go to this address yourself, and don't share it:";
+
+	output.show(
+		[
+			'',
+			`  Your code: ${matchingCode}`,
+			'',
+			compare,
+			byHand,
+			'',
+			address,
+			'',
+			`Waiting for your approval, for up to ${APPROVAL_TIMEOUT_MINUTES} minutes. Press Ctrl+C to stop.`,
+		],
+		['', ['  Your code  ', { text: matchingCode, isBold: true, color: 'green' }], '', compare, dim(byHand), '', address, ''],
 	);
 }
 
@@ -96,7 +104,7 @@ async function waitForAnswer(answer: Promise<SignInAnswer>, stop: AbortSignal): 
 	let onStop: (() => void) | undefined;
 
 	const giveUp = new Promise<never>((_resolve, reject) => {
-		onStop = () => reject(new CliError('sign_in_stopped', 'Sign-in stopped. Nothing was changed.'));
+		onStop = () => reject(new StoppedError('sign_in_stopped', 'Sign-in stopped. Nothing was changed.'));
 		if (stop.aborted) onStop();
 		stop.addEventListener('abort', onStop);
 		timer = setTimeout(() => {

@@ -1,10 +1,10 @@
 import { ApiError, isRefusal } from '../api/api-error';
 import { comparisonOf, type AppConfigComparison, type AppliedConfig, type DeveloperApp } from '../api/developer-apps';
 import { optionalText } from '../api/response-reader';
-import { CliError } from '../core/cli-error';
+import { CliError, StoppedError } from '../core/cli-error';
 import type { CommandContext, OptionValues } from '../core/command';
 import { confirmChanges } from './confirm-changes';
-import { blockedReasons, comparisonHeading, comparisonLines } from './show-comparison';
+import { blockedReasons, comparisonHeading, comparisonLines, comparisonView } from './show-comparison';
 
 /** A change of an app's live configuration: a deploy, or going back to a version. */
 export interface ConfigChange {
@@ -28,14 +28,15 @@ export async function applyChanges(
 	context: CommandContext,
 ): Promise<AppliedConfig & { app: DeveloperApp }> {
 	const { app } = change;
-	let comparison = await change.compare();
+	let comparison = await context.output.step({ doing: 'Comparing with the live settings' }, () => change.compare());
 	let answers = options;
 
 	while (comparison.changes.length > 0) {
 		await agreeOn(change, comparison, answers, context);
 
 		try {
-			const applied = await change.apply(comparison);
+			const agreed = comparison;
+			const applied = await context.output.step({ doing: 'Applying the changes' }, () => change.apply(agreed));
 
 			return { ...applied, app: { ...app, name: nameAfter(applied, app) } };
 		} catch (error) {
@@ -43,7 +44,8 @@ export async function applyChanges(
 			if (!newer) throw isRefusal(error) ? error : explainLostAnswer(error, change);
 			if (!context.terminal.isInteractive) throw changedInBetween(change);
 
-			context.output.message('', 'The app was changed in the meantime, so nothing was applied. The changes are now:', '');
+			const news = 'The app was changed in the meantime, so nothing was applied. The changes are now:';
+			context.output.show(['', news, ''], ['', { sign: 'warning', lines: [news] }]);
 			comparison = newer;
 			// The options were an answer to the first comparison.
 			answers = {};
@@ -64,7 +66,8 @@ async function agreeOn(
 	answers: OptionValues,
 	{ output, terminal }: CommandContext,
 ): Promise<void> {
-	output.message(...comparisonLines(comparisonHeading(app, comparison), comparison), '');
+	const heading = comparisonHeading(app, comparison);
+	output.show([...comparisonLines(heading, comparison), ''], comparisonView(heading, comparison));
 
 	if (comparison.blocked.length > 0) {
 		throw new CliError(
@@ -77,7 +80,7 @@ async function agreeOn(
 	if (lines.length > 0) output.message(...lines, '');
 	// Not a success: a script must not go on as if it had been applied.
 	if (!(await confirmChanges(app, comparison, answers, terminal))) {
-		throw new CliError('not_confirmed', `Not confirmed. Nothing was changed. Run ${commandName} to start again.`);
+		throw new StoppedError('not_confirmed', `Not confirmed. Nothing was changed. Run ${commandName} to start again.`);
 	}
 }
 

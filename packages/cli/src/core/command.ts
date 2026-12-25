@@ -33,6 +33,8 @@ export interface Command {
 	/** The words that call it: `['login']`, or `['app', 'deploy']` for `opencals app deploy`. */
 	words: readonly string[];
 	summary: string;
+	/** It only shows something, so its name isn't put above that. */
+	hasNoTitle?: boolean;
 	/** Its own options, next to the ones every command takes. */
 	options: Readonly<Record<string, CommandOption>>;
 	/** The words it takes after its own, in order. */

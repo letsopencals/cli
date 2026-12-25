@@ -1,4 +1,4 @@
-import { CliError } from '../core/cli-error';
+import { StoppedError } from '../core/cli-error';
 import type { Output } from '../core/output';
 import type { LoginPlace, LoginStore, SavedLogin } from '../credentials/login-store';
 import { endUnusedLogins } from './end-unused-logins';
@@ -30,7 +30,7 @@ export async function keepLogin(keeping: Keeping): Promise<LoginPlace> {
 		await undo(keeping);
 
 		// An interrupt also ends the keychain program, so it can look like a failure to save.
-		throw stop.aborted ? new CliError('sign_in_stopped', 'Sign-in stopped. The new login was not kept.') : error;
+		throw stop.aborted ? new StoppedError('sign_in_stopped', 'Sign-in stopped. The new login was not kept.') : error;
 	}
 }
 
@@ -47,7 +47,7 @@ async function undo({ token, earlier, logins, origin, output }: Keeping): Promis
 	if (lost.length === 0) return;
 
 	await endUnusedLogins(lost, origin, output);
-	output.message('The earlier login was ended too. Run opencals login to sign in again.');
+	output.warn('The earlier login was ended too. Run opencals login to sign in again.');
 }
 
 function tokensOf(logins: readonly SavedLogin[]): string[] {

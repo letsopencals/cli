@@ -8,17 +8,20 @@ import { openLoginSession } from '../../apps/api-session';
 import { appJson, findLinkedApp } from '../../apps/linked-app';
 import { textOption, type Command } from '../../core/command';
 import { UsageError } from '../../core/cli-error';
-import type { CommandResult } from '../../core/output';
+import type { CommandResult, Output } from '../../core/output';
 import { plainLine } from '../../core/plain-text';
 import { chooseDashboard } from '../../core/server';
 import { confirmCommand } from '../../dev/confirm-command';
 import { startDevServer } from '../../dev/dev-server';
+import { DevServerLog } from '../../dev/dev-server-log';
 import { envFileNotes } from '../../dev/env-file-notes';
 import { FileSaves } from '../../dev/file-saves';
 import { LiveSettings } from '../../dev/live-settings';
 import { assertPortFree, pickFreePort } from '../../dev/local-port';
 import { openPublicAddress, readTunnelOption } from '../../dev/public-address';
 import { runUntilStopped } from '../../dev/run-until-stopped';
+import { untilAppAnswers } from '../../dev/until-app-answers';
+import { dim } from '../../look/line';
 
 const OTHER_PORT =
 	"Stop the program that uses it, set another port under [dev] in the app's file, or remove the port line there: then the CLI picks a free one.";
@@ -48,15 +51,19 @@ export const dev: Command = {
 		const file = parseConfig(await readConfigText(fileName), fileName);
 		const { command, port: setPort } = requireDev(file, fileName);
 		if (ownTunnel && setPort === null) throw tunnelWithoutPort(fileName);
-		const app = await findLinkedApp(session, file.clientId, fileName);
+		const app = await output.step(
+			{ doing: `Checking your login and ${fileName}`, done: ({ name }) => `Checked ${fileName} for ${name}` },
+			() => findLinkedApp(session, file.clientId, fileName),
+		);
 		if (setPort !== null) await assertPortFree(setPort, OTHER_PORT);
 		const port = setPort ?? (await pickFreePort());
 		if (!(await confirmCommand({ folder, command }, context, options))) {
 			return { json: { status: 'not_started' }, lines: ['Nothing was started.'] };
 		}
-		output.message(...(await envFileNotes(folder, file.clientId)));
+		output.warn(...(await envFileNotes(folder, file.clientId)));
 
 		let settings: LiveSettings | undefined;
+		const log = new DevServerLog(output);
 		const explainEnd = () => endLines(settings?.appName ?? app.name, settings?.pointsAt, fileName);
 
 		try {
@@ -80,25 +87,33 @@ export const dev: Command = {
 						OPENCALS_DASHBOARD_URL: dashboard,
 						PORT: String(port),
 					},
-					output,
+					hasColor: output.hasColor,
+					onLine: log.add,
 				});
-				await Promise.all([address.untilItIsConnected(), devServer.untilItAnswers()]);
+				await untilAppAnswers(devServer, address, output);
 
 				const { api } = session;
-				settings = new LiveSettings({ api, app, fileName, file, origin, output, stop: programs.stop });
-				await settings.apply(file);
-				const publicAddress = settings.pointsAt ?? origin;
-				output.message(
-					`${settings.appName} runs at ${publicAddress}`,
-					`On this computer: ${moveAddress(publicAddress, `http://localhost:${port}`)}`,
-					...(app.handle ? [`Install it on a store: ${dashboard}/oauth/install/${encodeURIComponent(app.handle)}`] : []),
-					`${fileName} is applied each time you save it. Press Ctrl+C to stop.`,
+				const live = new LiveSettings({ api, app, fileName, file, origin, output, stop: programs.stop });
+				settings = live;
+				const comparison = await output.step(
+					{ doing: `Pointing ${app.name} at the tunnel`, done: `Pointed ${file.name} at the tunnel` },
+					() => live.apply(file),
 				);
+				if (comparison) live.showChanges(comparison);
+				showRunning(output, {
+					name: live.appName,
+					installAddress: app.handle && `${dashboard}/oauth/install/${encodeURIComponent(app.handle)}`,
+					publicAddress: live.pointsAt ?? origin,
+					localOrigin: `http://localhost:${port}`,
+					fileName,
+				});
+				log.show();
 
-				for await (const _ of saves.until(programs.stop)) await settings.applySave();
+				for await (const _ of saves.until(programs.stop)) await live.applySave();
 			});
 		} catch (error) {
-			output.message(...explainEnd());
+			log.show();
+			output.message(...explainEnd().map(dim));
 			throw error;
 		}
 
@@ -110,9 +125,50 @@ export const dev: Command = {
 				pointsAt: settings?.pointsAt ?? null,
 			},
 			lines: ['Stopped.', ...explainEnd()],
+			view: explainEnd().map(dim),
 		};
 	},
 };
+
+interface RunningApp {
+	name: string;
+	installAddress: string | null;
+	publicAddress: string;
+	localOrigin: string;
+	fileName: string;
+}
+
+function showRunning(output: Output, { name, installAddress, publicAddress, localOrigin, fileName }: RunningApp): void {
+	const localAddress = moveAddress(publicAddress, localOrigin);
+
+	output.show(
+		[
+			`${name} runs at ${publicAddress}`,
+			`On this computer: ${localAddress}`,
+			...(installAddress ? [`Install it on a store: ${installAddress}`] : []),
+			`${fileName} is applied each time you save it. Press Ctrl+C to stop.`,
+		],
+		[
+			'',
+			{
+				title: `${name} is running`,
+				tone: 'green',
+				content: [
+					{
+						rows: [
+							...(installAddress ? [[dim('Open or install'), installAddress]] : []),
+							[dim('Tunnel'), publicAddress],
+							[dim('This computer'), localAddress],
+						],
+					},
+					'',
+					dim(`Saving ${fileName} applies it. Ctrl+C stops.`),
+				],
+			},
+			'',
+		],
+	);
+}
 
 /** The person's own tunnel goes to one port, and a picked one is another each time. */
 function tunnelWithoutPort(fileName: string): UsageError {

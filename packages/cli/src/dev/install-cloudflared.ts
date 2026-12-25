@@ -38,8 +38,23 @@ export async function installCloudflared({ build, folder, output, stop }: Cloudf
 }
 
 async function downloadProgram(build: CloudflaredBuild, output: Output, stop: AbortSignal): Promise<Buffer> {
-	output.message(`Downloading cloudflared ${CLOUDFLARED_VERSION} from GitHub, once, for the tunnel.`);
-	const download = await downloadFromGitHub(build.address, { stop, onProgress: quarterProgress(output) });
+	const quarters = quarterProgress(output);
+	const download = await output.step(
+		{
+			doing: 'Downloading the tunnel program, once',
+			plain: `Downloading cloudflared ${CLOUDFLARED_VERSION} from GitHub, once, for the tunnel.`,
+			done: 'Downloaded the tunnel program',
+		},
+		(step) =>
+			downloadFromGitHub(build.address, {
+				stop,
+				onProgress(received, total) {
+					if (!total) return;
+					if (output.isRich) step.progress(received / total);
+					else quarters(received, total);
+				},
+			}),
+	);
 	assertHash(download, build.downloadHash);
 	if (!build.isArchive) return download;
 
@@ -50,11 +65,11 @@ async function downloadProgram(build: CloudflaredBuild, output: Output, stop: Ab
 }
 
 /** One line for each quarter, which also reads well in a log. */
-function quarterProgress(output: Output): (received: number, total: number | undefined) => void {
+function quarterProgress(output: Output): (received: number, total: number) => void {
 	let shown = 0;
 
 	return (received, total) => {
-		const quarters = total ? Math.floor((received / total) * 4) : 0;
+		const quarters = Math.floor((received / total) * 4);
 		if (quarters <= shown) return;
 
 		shown = quarters;

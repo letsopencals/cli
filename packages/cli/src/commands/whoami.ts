@@ -4,15 +4,19 @@ import type { Command } from '../core/command';
 import { table } from '../core/help';
 import { requireCredential } from '../credentials/credential';
 import { systemLoginStore } from '../credentials/system-login-store';
+import { dim } from '../look/line';
 
 export const whoami: Command = {
 	words: ['whoami'],
 	summary: 'Show who is signed in, and for which organization',
+	hasNoTitle: true,
 	options: {},
 	async run({ server, environment, output }) {
 		const logins = systemLoginStore(environment);
 		const credential = await requireCredential({ server, environment }, logins);
-		const identity = await readIdentity(new ApiClient(server.origin, output, credential));
+		const identity = await output.step({ doing: 'Checking the login' }, () =>
+			readIdentity(new ApiClient(server.origin, output, credential)),
+		);
 
 		const { organization, user, app, expiresAt } = identity;
 		const usedToken =
@@ -34,6 +38,7 @@ export const whoami: Command = {
 		return {
 			json: { server: server.origin, source: credential.source, savedIn, ...identity },
 			lines: table(rows),
+			view: ['', { rows: rows.map(([name, value]) => [dim(name), value]), indent: 2 }, ''],
 		};
 	},
 };

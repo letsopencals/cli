@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { AppConfigChange } from '../../src/app-config/app-config';
+import { spansOf } from '../../src/look/line';
 import { comparisonHeading, comparisonLines } from '../../src/apps/show-comparison';
 
 const textOf = (changes: AppConfigChange[], rest = {}) =>
 	comparisonLines('Heading', { changes, ...rest })
-		.map((line) => (typeof line === 'string' ? line : line.text))
+		.map((line) => spansOf(line).map(({ text }) => text).join(''))
 		.join('\n');
 
 describe('comparisonLines', () => {
@@ -26,7 +27,7 @@ describe('comparisonLines', () => {
 				'  - extension   add-note        disappears from the dashboard now',
 			].join('\n'),
 		);
-		expect(comparisonLines('', { changes }).flatMap((line) => (typeof line === 'string' ? [] : [line.color]))).toEqual([
+		expect(comparisonLines('', { changes }).flatMap((line) => spansOf(line)[0]?.color ?? [])).toEqual([
 			'yellow',
 			'green',
 			'red',

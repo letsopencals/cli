@@ -17,9 +17,9 @@ export async function warnAboutUnsavedSettings(
 	const { versions } = await listVersions(api, id);
 	if (versions.length === 0 || versions.some(({ isCurrent }) => isCurrent)) return;
 
-	output.message(
+	const lines = [
 		`${name} runs settings that no version has, such as a tunnel address that app dev left. Check url before you use them.`,
 		...(fileName ? [`To replace them with your file's settings, run ${appCommand('deploy', fileName)} instead.`] : []),
-		'',
-	);
+	];
+	output.show([...lines, ''], [{ sign: 'warning', lines }, '']);
 }

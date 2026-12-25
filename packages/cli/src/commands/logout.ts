@@ -17,11 +17,13 @@ export const logout: Command = {
 		const { logins: found, problems } = await logins.findAll(server.origin);
 
 		if (hasDeployToken(environment)) {
-			output.message(
+			output.warn(
 				"OPENCALS_DEPLOY_TOKEN is set and stays valid: signing out only ends a saved login. To end the token, remove it on the app's page in the dashboard.",
 			);
 		}
-		for (const login of found) await signOut(login, logins, server.origin, output);
+		await output.step({ doing: 'Signing out' }, async () => {
+			for (const login of found) await signOut(login, logins, server.origin, output);
+		});
 		if (problems[0]) throw found.length > 0 ? incomplete(problems[0]) : problems[0];
 
 		if (found.length === 0) {
@@ -34,6 +36,7 @@ export const logout: Command = {
 		return {
 			json: { server: server.origin, status: 'signed_out' },
 			lines: [`Signed out of ${server.origin}.`],
+			view: [{ sign: 'done', lines: [`Signed out of ${server.origin}.`] }],
 		};
 	},
 };

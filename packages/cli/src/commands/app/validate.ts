@@ -14,6 +14,10 @@ export const validate: Command = {
 		return {
 			json: { status: 'valid', configFile: fileName, notes },
 			lines: [`${fileName} is valid.`, ...notes.map((note) => `  ${note}`)],
+			view: [
+				{ sign: 'done', lines: [`${fileName} is valid.`] },
+				...notes.map((note) => ({ sign: 'warning' as const, lines: [note] })),
+			],
 		};
 	},
 };

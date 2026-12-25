@@ -31,7 +31,9 @@ export const rollback: Command = {
 		const clientId = readLinkedClientId(await readConfigText(fileName), fileName);
 		const session = await openLoginSession(context, appCommand('rollback', fileName));
 		const { api } = session;
-		const linkedApp = await findLinkedApp(session, clientId, fileName);
+		const linkedApp = await context.output.step({ doing: 'Reading the app' }, () =>
+			findLinkedApp(session, clientId, fileName),
+		);
 		const keepPermissions = Boolean(options['keep-permissions']);
 
 		const { app, version, comparison } = await applyChanges(
@@ -49,6 +51,13 @@ export const rollback: Command = {
 			context,
 		);
 
+		const lines = version
+			? [
+					`${app.name} has the settings of version ${number} again, as version ${version.number}.`,
+					`${fileName} still has the newer ones. To bring it up to date, run ${appCommand('pull', fileName)}.`,
+				]
+			: [`No changes: ${app.name} already has the settings of version ${number}.`];
+
 		return {
 			json: {
 				status: version ? 'rolled_back' : 'no_changes',
@@ -57,12 +66,8 @@ export const rollback: Command = {
 				version,
 				comparison,
 			},
-			lines: version
-				? [
-						`${app.name} has the settings of version ${number} again, as version ${version.number}.`,
-						`${fileName} still has the newer ones. To bring it up to date, run ${appCommand('pull', fileName)}.`,
-					]
-				: [`No changes: ${app.name} already has the settings of version ${number}.`],
+			lines,
+			view: [{ sign: 'done', lines }],
 		};
 	},
 };

@@ -47,6 +47,9 @@ Every command takes these options:
 An error in JSON is `{ "error": { "code": "not_signed_in", "message": "…" } }`. Use the code in scripts; the message may
 change.
 
+Loaders, boxes and lists to choose from appear only in a terminal. In a pipe, in CI, with `--json` or with `TERM=dumb`
+the output is plain text. `NO_COLOR=1` turns the colors off, and `FORCE_COLOR=1` turns them on for plain text.
+
 ## Signing in
 
 `opencals login` prints a short code and opens the dashboard. Check that the page shows the same code, choose the

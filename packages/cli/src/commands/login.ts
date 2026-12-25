@@ -11,6 +11,7 @@ import { systemLoginStore } from '../credentials/system-login-store';
 import { signInWithBrowser } from '../login/browser-sign-in';
 import { keepLogin } from '../login/keep-login';
 import { untilInterrupted } from '../login/until-interrupted';
+import { dim } from '../look/line';
 
 const LOWEST_PORT = 1024;
 const HIGHEST_PORT = 65_535;
@@ -42,7 +43,9 @@ export const login: Command = {
 		const dashboardOrigin = chooseDashboard(server, textOption(options, 'dashboard'), environment);
 		const logins = systemLoginStore(environment);
 		const earlier = await findEarlierLogins(logins, server.origin, output);
-		const identity = earlier[0] && (await readLiveIdentity(earlier[0], server.origin, output));
+		const [saved] = earlier;
+		const identity =
+			saved && (await output.step({ doing: 'Checking the saved login' }, () => readLiveIdentity(saved, server.origin, output)));
 		if (identity && !(await confirmReplacing(identity, context))) return keptResult(identity, server.origin);
 
 		return untilInterrupted(async (stop) => {
@@ -52,6 +55,9 @@ export const login: Command = {
 			const place = await keepLogin({ token, earlier, logins, origin: server.origin, output, stop });
 
 			explainPlace(place, logins, context);
+
+			const signedIn = `Signed in to ${server.origin}: ${describePerson(newLogin)}.`;
+			const savedIn = `The login is saved in ${logins.describe(server.origin, place)}.`;
 
 			return {
 				json: {
@@ -63,10 +69,8 @@ export const login: Command = {
 					expiresAt: newLogin.expiresAt,
 					savedIn: place,
 				},
-				lines: [
-					`Signed in to ${server.origin}: ${describePerson(newLogin)}.`,
-					`The login is saved in ${logins.describe(server.origin, place)}.`,
-				],
+				lines: [signedIn, savedIn],
+				view: [{ sign: 'done', lines: [signedIn, dim(savedIn)] }],
 			};
 		});
 	},
@@ -89,7 +93,7 @@ async function findEarlierLogins(logins: LoginStore, origin: string, output: Out
 	if (unsolved) throw unsolved;
 
 	if (problems.length > 0) {
-		output.message(
+		output.warn(
 			"An earlier login on this computer can't be read, so it can't be ended either. If there was one, remove it under CLI access in the organization's settings.",
 		);
 	}
@@ -119,10 +123,10 @@ async function confirmReplacing(
 
 function explainPlace(place: LoginPlace, logins: LoginStore, { server, environment, output }: CommandContext): void {
 	if (place === 'file' && process.platform !== 'win32') {
-		output.message("The system keychain couldn't be used, so the login is in a file that only you can read.");
+		output.warn("The system keychain couldn't be used, so the login is in a file that only you can read.");
 	}
 	if (hasDeployToken(environment)) {
-		output.message(
+		output.warn(
 			'OPENCALS_DEPLOY_TOKEN is set, so commands use that token and not this login. Unset it to use the login.',
 		);
 	}

@@ -26,6 +26,8 @@ const CREATE_APP_ENTRY =
 const NODE = process.env.OPENCALS_CLI_NODE ?? process.execPath;
 const GUARD = new URL('./system-guard.mjs', import.meta.url).href;
 const IN_TERMINAL = 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))';
+/** A terminal of a fixed size. It keeps running after Ctrl+C, and then tells how the CLI left it. */
+const IN_SHELL = `trap : INT; stty cols "$1" rows "$2"; shift 2; sh -c 'echo $$ > "$TEST_FOLDER/cli.pid"; exec "$@"' sh "$@"; code=$?; stty -a > "$TEST_FOLDER/terminal-after.txt"; exit $code`;
 const WAIT_MS = 10_000;
 
 export type KeychainBehavior =
@@ -38,6 +40,10 @@ export interface RunOptions {
 	hasTerminal?: boolean;
 	/** Runs in a pseudo-terminal, through Python: everything it shows is then in `stdout`. */
 	hasRealTerminal?: boolean;
+	/** The same, in one that can show everything, this wide. */
+	richColumns?: number;
+	/** And this high. */
+	richRows?: number;
 	hasFastTimers?: boolean;
 	program?: 'opencals' | 'create-app';
 	/** Default: the project folder. */
@@ -69,7 +75,10 @@ export class TestComputer {
 	start(args: string[], options: RunOptions = {}): CliRun {
 		const { keychain = 'works', browser = 'works', platform, hasTerminal = true, hasFastTimers = false } = options;
 		const command = [NODE, options.program === 'create-app' ? CREATE_APP_ENTRY : ENTRY, ...args];
-		const [program = '', ...programArgs] = options.hasRealTerminal ? ['python3', '-c', IN_TERMINAL, ...command] : command;
+		const { richColumns, richRows = 40 } = options;
+		const isInTerminal = options.hasRealTerminal || richColumns !== undefined;
+		const inShell = richColumns === undefined ? [] : ['sh', '-c', IN_SHELL, 'sh', String(richColumns), String(richRows)];
+		const [program = '', ...programArgs] = isInTerminal ? ['python3', '-c', IN_TERMINAL, ...inShell, ...command] : command;
 		const child = spawn(program, programArgs, {
 			cwd: options.folder ?? this.project,
 			// A process group of its own, as in a terminal: Ctrl+C reaches the programs the CLI started too.
@@ -81,12 +90,13 @@ export class TestComputer {
 				USERPROFILE: this.home,
 				LOCALAPPDATA: join(this.home, 'AppData', 'Local'),
 				DISPLAY: ':0',
+				TERM: richColumns === undefined ? 'dumb' : 'xterm-256color',
 				NODE_OPTIONS: `--import=${GUARD}`,
 				TEST_FOLDER: this.folder,
 				TEST_KEYCHAIN: keychain,
 				TEST_BROWSER: browser,
 				...(platform && { TEST_PLATFORM: platform }),
-				...(hasTerminal && !options.hasRealTerminal && { TEST_TERMINAL: '1' }),
+				...(hasTerminal && !isInTerminal && { TEST_TERMINAL: '1' }),
 				...(hasFastTimers && { TEST_FAST_TIMERS: '1' }),
 				OPENCALS_SERVER: this.opencals.origin,
 				OPENCALS_DASHBOARD: 'https://dashboard.example.com',
@@ -183,6 +193,11 @@ export class CliRun {
 
 	type(line: string): void {
 		this.child.stdin?.write(`${line}\n`);
+	}
+
+	/** Keys, for a run in a real terminal. */
+	press(keys: string): void {
+		this.child.stdin?.write(keys);
 	}
 
 	/** Ctrl+C, for a run in a real terminal. */

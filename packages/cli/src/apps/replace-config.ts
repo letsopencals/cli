@@ -3,16 +3,17 @@ import { unexpectedAnswer } from '../api/response-reader';
 import type { AppConfigChange } from '../app-config/app-config';
 import { compareConfigs } from '../app-config/compare-configs';
 import { DEFAULT_DEV, type AppConfigFile } from '../app-config/config-file';
-import { problemLines } from '../app-config/config-problems';
+import { problemLines, problemView } from '../app-config/config-problems';
 import { writeConfigText } from '../app-config/config-store';
 import { toAppConfig, toConfigFile } from '../app-config/convert-config';
 import type { InspectedConfig } from '../app-config/parse-config';
 import { withPulledVersion, writeConfig } from '../app-config/write-config';
 import { CliError, ExitCode } from '../core/cli-error';
 import type { CommandContext } from '../core/command';
-import type { Line } from '../core/output';
+import type { Output } from '../core/output';
 import type { Terminal } from '../core/terminal';
-import { comparisonLines } from './show-comparison';
+import { bold } from '../look/line';
+import { comparisonLines, comparisonView } from './show-comparison';
 
 /** The file that is there now. */
 export interface ExistingConfig {
@@ -66,34 +67,48 @@ export async function replaceConfig(
 		}
 	}
 
-	context.output.message(...differenceLines(fileName, existing, file, changes, app), '');
+	showDifference(context.output, fileName, existing, file, changes, app);
 	const isAgreed = await confirmReplacing(fileName, Boolean(dev), context.terminal);
 	if (isAgreed) await write(writeConfig(file));
 
 	return { status: isAgreed ? 'written' : 'kept', changes };
 }
 
-function differenceLines(
+function showDifference(
+	output: Output,
 	fileName: string,
 	{ inspected }: ExistingConfig,
 	{ clientId }: AppConfigFile,
 	changes: AppConfigChange[],
 	{ name, currentVersion }: DeveloperApp,
-): Line[] {
+): void {
 	const version = currentVersion === null ? '' : `, version ${currentVersion}`;
 	const heading = `${fileName} → the live settings of ${name}${version}`;
-	const lines = inspected.file
-		? comparisonLines(heading, { changes })
-		: [heading, '', "The file has problems, so the difference can't be shown:", ...problemLines(inspected.problems)];
+	const problems = "The file has problems, so the difference can't be shown:";
 	const isOtherApp = inspected.clientId !== null && inspected.clientId !== clientId;
-
-	return [
-		...lines,
-		...(isOtherApp ? ['', `The file is linked to another app now: ${inspected.clientId}.`] : []),
+	const warnings = [
+		...(isOtherApp ? [`The file is linked to another app now: ${inspected.clientId}.`] : []),
 		...(inspected.dev === undefined
-			? ['', "The [dev] table can't be read, so it will be lost. Write down its settings to add them again."]
+			? ["The [dev] table can't be read, so it will be lost. Write down its settings to add them again."]
 			: []),
 	];
+
+	output.show(
+		[
+			...(inspected.file
+				? comparisonLines(heading, { changes })
+				: [heading, '', problems, ...problemLines(inspected.problems)]),
+			...warnings.flatMap((warning) => ['', warning]),
+			'',
+		],
+		[
+			...(inspected.file
+				? comparisonView(heading, { changes })
+				: ['', bold(heading), '', { sign: 'warning' as const, lines: [problems] }, ...problemView(inspected.problems)]),
+			...warnings.map((warning) => ({ sign: 'warning' as const, lines: [warning] })),
+			'',
+		],
+	);
 }
 
 async function confirmReplacing(

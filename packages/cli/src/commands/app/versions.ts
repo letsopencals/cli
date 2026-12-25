@@ -6,6 +6,9 @@ import { readLinkedClientId } from '../../apps/linked-client-id';
 import { UsageError } from '../../core/cli-error';
 import { columns } from '../../core/columns';
 import { textOption, type Command, type OptionValues } from '../../core/command';
+import type { Block } from '../../look/blocks';
+import { bold, dim, type Line } from '../../look/line';
+import { SIGNS } from '../../look/signs';
 
 const DEFAULT_LIMIT = 20;
 const HIGHEST_LIMIT = 1000;
@@ -19,6 +22,7 @@ const SOURCES: Readonly<Record<string, string>> = {
 export const versions: Command = {
 	words: ['app', 'versions'],
 	summary: "List the versions of the app's configuration, newest first",
+	hasNoTitle: true,
 	options: {
 		limit: { type: 'string', valueName: 'n', summary: `How many to list. Default: ${DEFAULT_LIMIT}` },
 		config: CONFIG_OPTION,
@@ -28,15 +32,17 @@ export const versions: Command = {
 		const limit = readLimit(options);
 		const clientId = readLinkedClientId(await readConfigText(fileName), fileName);
 		const session = await openSession(context);
-		const app = await findLinkedApp(session, clientId, fileName);
-		const { listed, hasMore } = await readVersions(session, app.id, limit);
+		const { app, listed, hasMore } = await context.output.step({ doing: 'Reading the versions' }, async () => {
+			const app = await findLinkedApp(session, clientId, fileName);
+
+			return { app, ...(await readVersions(session, app.id, limit)) };
+		});
+		const more = hasMore ? ['', 'There are older versions. To list more, add --limit <n>.'] : [];
 
 		return {
 			json: { app: appJson(app), versions: listed, hasMore },
-			lines: [
-				...describeVersions(listed, app.name, fileName),
-				...(hasMore ? ['', 'There are older versions. To list more, add --limit <n>.'] : []),
-			],
+			lines: [...describeVersions(listed, app.name, fileName), ...more],
+			view: [...versionsView(listed, app.name, fileName), ...more],
 		};
 	},
 };
@@ -69,21 +75,66 @@ async function readVersions(
 	return { listed: read.slice(0, limit), hasMore: cursor !== null || read.length > limit };
 }
 
+const COLUMNS = ['Version', 'Date (UTC)', 'Who', 'From', 'Message'];
+
 function describeVersions(listed: readonly AppVersion[], appName: string, fileName: string): string[] {
-	if (listed.length === 0) return [`${appName} has no versions yet. The first change makes one.`];
-	const rows = listed.map((version) => [
-		`${version.isCurrent ? '*' : ' '} ${version.number}`,
+	if (listed.length === 0) return [noVersions(appName)];
+	const rows = listed.map((version) => {
+		const [number, ...cells] = versionCells(version);
+
+		return [`${version.isCurrent ? '*' : ' '} ${number}`, ...cells];
+	});
+	const [first, ...others] = COLUMNS;
+
+	return [
+		...columns([[`  ${first}`, ...others], ...rows]),
+		'',
+		isNewestLive(listed) ? '* is live now.' : noneIsLive(appName, fileName),
+	];
+}
+
+function versionsView(listed: readonly AppVersion[], appName: string, fileName: string): Block[] {
+	if (listed.length === 0) return [noVersions(appName)];
+	const live = (text: string) => ({ text, color: 'green' as const });
+	const rows = listed.map((version): Line[] => {
+		const [number = '', date = '', ...cells] = versionCells(version);
+
+		return [version.isCurrent ? live(`${SIGNS.live} ${number}`) : `  ${number}`, dim(date), ...cells];
+	});
+
+	return [
+		'',
+		[bold(appName), ': versions of its settings'],
+		'',
+		{ rows: [COLUMNS.map((name, index) => dim(index === 0 ? `  ${name}` : name)), ...rows], indent: 2 },
+		'',
+		isNewestLive(listed)
+			? [live(`  ${SIGNS.live}`), dim(' is live now')]
+			: { sign: 'warning', lines: [noneIsLive(appName, fileName)] },
+	];
+}
+
+/** The newest is the only one that can be live. */
+function isNewestLive([newest]: readonly AppVersion[]): boolean {
+	return Boolean(newest?.isCurrent);
+}
+
+function noVersions(appName: string): string {
+	return `${appName} has no versions yet. The first change makes one.`;
+}
+
+function noneIsLive(appName: string, fileName: string): string {
+	return `None is live now: ${appName} runs settings that no version has, such as the ones app dev left. ${appCommand('deploy', fileName)} makes a version with your file's settings.`;
+}
+
+function versionCells(version: AppVersion): string[] {
+	return [
+		String(version.number),
 		version.createdAt.slice(0, 16).replace('T', ' '),
 		describeAuthor(version),
 		SOURCES[version.source] ?? version.source,
 		describeReason(version),
-	]);
-	// The newest is the only one that can be live.
-	const note = listed[0]?.isCurrent
-		? '* is live now.'
-		: `None is live now: ${appName} runs settings that no version has, such as the ones app dev left. ${appCommand('deploy', fileName)} makes a version with your file's settings.`;
-
-	return [...columns([['  Version', 'Date (UTC)', 'Who', 'From', 'Message'], ...rows]), '', note];
+	];
 }
 
 function describeAuthor({ authorName, source }: AppVersion): string {

@@ -31,7 +31,14 @@ async function run(...args: string[]) {
 	const stream = (name: keyof typeof printed) =>
 		({ write: (text: string) => (printed[name] += text) }) as unknown as NodeJS.WriteStream;
 	const exitCode = await runCli(
-		{ args, environment: {}, stdin: {} as NodeJS.ReadStream, stdout: stream('stdout'), stderr: stream('stderr') },
+		{
+			args,
+			environment: {},
+			platform: process.platform,
+			stdin: {} as NodeJS.ReadStream,
+			stdout: stream('stdout'),
+			stderr: stream('stderr'),
+		},
 		COMMANDS,
 	);
 
