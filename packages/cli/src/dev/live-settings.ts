@@ -7,7 +7,7 @@ import { appCommand, readConfigText } from '../app-config/config-store';
 import { toDeployableConfig } from '../app-config/convert-config';
 import { parseConfig } from '../app-config/parse-config';
 import { withFileKeys } from '../apps/explain-refusal';
-import { comparisonHeading, comparisonLines } from '../apps/show-comparison';
+import { comparisonLines } from '../apps/show-comparison';
 import { CliError } from '../core/cli-error';
 import type { Output } from '../core/output';
 
@@ -29,14 +29,21 @@ export class LiveSettings {
 	private applied: string | undefined;
 	private shownDev: string;
 	private address: string | undefined;
+	private name: string;
 
 	constructor(private readonly start: LiveSettingsStart) {
 		this.shownDev = JSON.stringify(start.file.dev);
+		this.name = start.app.name;
 	}
 
 	/** The address of this run that the app has now, if any. An answer that got lost counts too. */
 	get pointsAt(): string | undefined {
 		return this.address;
+	}
+
+	/** What the app is called now: a save can rename it. */
+	get appName(): string {
+		return this.name;
 	}
 
 	async apply(file: AppConfigFile): Promise<'applied' | 'unchanged'> {
@@ -54,11 +61,12 @@ export class LiveSettings {
 			const { comparison } = await saveDevConfig(api, app.id, { schema: FILE_SCHEMA, config }, stop);
 			stop.throwIfAborted();
 			this.applied = wanted;
+			this.name = file.name;
 
 			const { changes, leftAlone } = comparison;
 			if (changes.length + leftAlone.length > 0) {
-				const heading = comparisonHeading(app, { fromVersion: null });
-				output.message(...comparisonLines(heading, { changes, leftAlone }), '');
+				// Without the number of stores, which can change while this runs.
+				output.message(...comparisonLines(`${this.name}: changes to the live settings`, { changes, leftAlone }), '');
 			}
 
 			return 'applied';

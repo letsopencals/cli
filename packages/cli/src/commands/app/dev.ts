@@ -50,7 +50,7 @@ export const dev: Command = {
 		output.message(...(await envFileNotes(folder, file.clientId)));
 
 		let settings: LiveSettings | undefined;
-		const explainEnd = () => endLines(app.name, settings?.pointsAt, fileName);
+		const explainEnd = () => endLines(settings?.appName ?? app.name, settings?.pointsAt, fileName);
 
 		try {
 			await runUntilStopped(output, async (programs) => {
@@ -77,7 +77,7 @@ export const dev: Command = {
 				settings = new LiveSettings({ api, app, fileName, file, origin, output, stop: programs.stop });
 				await settings.apply(file);
 				output.message(
-					`${app.name} runs at ${settings.pointsAt}`,
+					`${settings.appName} runs at ${settings.pointsAt}`,
 					...(app.handle ? [`Install it on a store: ${dashboard}/oauth/install/${encodeURIComponent(app.handle)}`] : []),
 					`${fileName} is applied each time you save it. Press Ctrl+C to stop.`,
 				);
@@ -92,7 +92,7 @@ export const dev: Command = {
 		return {
 			json: {
 				status: 'stopped',
-				app: appJson(app),
+				app: appJson({ ...app, name: settings?.appName ?? app.name }),
 				configFile: fileName,
 				pointsAt: settings?.pointsAt ?? null,
 			},

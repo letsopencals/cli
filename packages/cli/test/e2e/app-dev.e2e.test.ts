@@ -80,7 +80,7 @@ describe('opencals app dev', () => {
 		expect(started.stderr).toContain('dev | server is ready');
 		expect(started.stderr).toContain(`Meeting Notes runs at ${TUNNEL}`);
 		expect(started.stderr).toContain('https://dashboard.example.com/oauth/install/meeting-notes');
-		expect(started.stderr).toMatch(/Meeting Notes \(2 stores\): changes to the live settings\n\n {2}~ url/);
+		expect(started.stderr).toMatch(/^Meeting Notes: changes to the live settings\n\n {2}~ url/m);
 		expect(devConfigs()).toEqual([
 			{
 				schema: 1,
@@ -397,6 +397,23 @@ describe('opencals app dev', () => {
 			await started.waitFor(/was saved\. The app has its settings already/);
 			expect(devConfigs()).toHaveLength(2);
 			expect(await stop(started)).toBe(0);
+		});
+
+		it.skipIf(isWindows)('calls the app by its new name after a save, and gives no number of stores', async () => {
+			const started = await startAndAgree(['--json']);
+			app.installCount = 3;
+			edit('name = "Meeting Notes"', 'name = "Better Notes"');
+			await started.waitFor(/Better Notes: changes to the live settings\n\n {2}~ name +Meeting Notes → Better Notes/);
+			await stop(started);
+
+			expect(started.stderr).not.toMatch(/\d+ stores?\)/);
+			expect(started.json).toMatchObject({ app: { name: 'Better Notes' } });
+
+			edit('name = "Better Notes"', 'name = "Best Notes"');
+			const next = start();
+			await next.waitFor(/Best Notes runs at/);
+			await stop(next);
+			expect(next.stdout).toContain('Best Notes still points at');
 		});
 
 		it.skipIf(isWindows)('makes no versions, however often the file is saved', async () => {
