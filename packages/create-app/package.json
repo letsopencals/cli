@@ -1,7 +1,6 @@
 {
 	"name": "@opencals/create-app",
 	"version": "0.1.0",
-	"private": true,
 	"description": "Start a new Opencals app: npm create @opencals/app",
 	"keywords": ["opencals", "booking", "create"],
 	"license": "MIT",
