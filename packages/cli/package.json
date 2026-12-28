@@ -1,7 +1,6 @@
 {
 	"name": "@opencals/cli",
 	"version": "0.1.0",
-	"private": true,
 	"description": "The Opencals command line: create Opencals apps and work on them from the terminal",
 	"keywords": ["opencals", "booking", "cli"],
 	"license": "MIT",
